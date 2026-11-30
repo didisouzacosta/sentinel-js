@@ -1,0 +1,89 @@
+import type { StackFrame } from '../model/event.ts';
+
+/** Sentinel keeps at most 100 frames; the SDK sends the 100 nearest the throw. */
+export const MAX_FRAMES = 100;
+
+/** Rewrites a frame's path for grouping (e.g. relative to the working directory). */
+export type FilenameNormalizer = (path: string) => string;
+
+const NOT_IN_APP_PREFIXES = ['node:', 'internal/', 'ext:', 'deno:', 'native', '<anonymous>'];
+
+/** A frame is the app's own code unless it comes from a dependency or the runtime. */
+export function isInApp(path: string | undefined): boolean {
+	if (!path) return false;
+	if (path.includes('/node_modules/') || path.includes('\\node_modules\\')) return false;
+	return !NOT_IN_APP_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
+function stripFileUrl(location: string): string {
+	if (!location.startsWith('file://')) return location;
+	let path: string;
+	try {
+		path = decodeURIComponent(new URL(location).pathname);
+	} catch {
+		path = location.slice('file://'.length);
+	}
+	// `file:///C:/app/a.mjs` → `C:/app/a.mjs`
+	return /^\/[A-Za-z]:\//.test(path) ? path.slice(1) : path;
+}
+
+const LOCATION = /^(.*?):(\d+)(?::(\d+))?$/;
+
+/** Parses one V8 line (`at fn (file:1:2)`, `at file:1:2`, `at async fn (…)`, eval forms). */
+function parseLine(line: string, normalize: FilenameNormalizer): StackFrame | null {
+	const trimmed = line.trim();
+	if (!trimmed.startsWith('at ')) return null;
+	let rest = trimmed.slice(3);
+	if (rest.startsWith('async ')) rest = rest.slice(6);
+
+	let fn: string | undefined;
+	let location = rest;
+	const open = rest.indexOf(' (');
+	if (open !== -1 && rest.endsWith(')')) {
+		fn = rest.slice(0, open);
+		location = rest.slice(open + 2, -1);
+	}
+	// `eval at outer (file:1:2), <anonymous>:3:4`: the code that ran is the last location.
+	if (location.startsWith('eval at ')) {
+		const comma = location.lastIndexOf(', ');
+		location = comma === -1 ? location : location.slice(comma + 2);
+	}
+
+	const match = LOCATION.exec(location);
+	if (!match) {
+		// No `file:line`: `Array.map (<anonymous>)`, `Promise.all (index 0)`, `(native)`.
+		// Without a function either, the line is not a frame (e.g. a message line "at least…").
+		if (!fn) return null;
+		const frame: StackFrame = { function: fn, in_app: false };
+		if (location === '<anonymous>' || location === 'native') frame.filename = location;
+		return frame;
+	}
+	const frame: StackFrame = {};
+	if (fn) frame.function = fn;
+	const path = stripFileUrl(match[1] ?? '');
+	// Only the normalized path is sent: the absolute one can carry a home directory (D7).
+	if (path) frame.filename = normalize(path);
+	frame.lineno = Number(match[2]);
+	if (match[3] !== undefined) frame.colno = Number(match[3]);
+	frame.in_app = isInApp(path);
+	return frame;
+}
+
+/**
+ * Turns a V8 `Error.stack` (Node, Deno, Workers) into frames in Sentry order:
+ * caller first, the throwing frame last. Lines that are not frames (the
+ * message, multi-line messages) are skipped.
+ */
+export function parseStack(
+	stack: string | undefined,
+	normalize: FilenameNormalizer = (path) => path,
+): StackFrame[] {
+	if (!stack) return [];
+	const frames: StackFrame[] = [];
+	for (const line of stack.split('\n')) {
+		const frame = parseLine(line, normalize);
+		if (frame) frames.push(frame);
+	}
+	frames.reverse();
+	return frames.length > MAX_FRAMES ? frames.slice(-MAX_FRAMES) : frames;
+}

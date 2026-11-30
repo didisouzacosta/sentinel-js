@@ -1,0 +1,212 @@
+import { parseDsn } from '../envelope/dsn.ts';
+import type { Level, Mechanism } from '../model/event.ts';
+import type { FilenameNormalizer } from '../stack/parse.ts';
+import { type Clock, systemClock } from '../transport/queue.ts';
+import type { FetchLike } from '../transport/transport.ts';
+import { Client } from './client.ts';
+import { type CaptureContext, isMessageInput, type SentinelOptions } from './options.ts';
+import { type BreadcrumbInput, type Primitive, Scope } from './scope.ts';
+import { createWarner } from './warn.ts';
+
+export const DEFAULT_FLUSH_MS = 2000;
+
+/** What a runtime entry (`/node`, `/deno`, `/cloudflare`) plugs into the shared facade. */
+export interface RuntimeAdapter {
+	/** Event `platform`: `node` or `javascript`. */
+	platform: string;
+	/** `runtime` and `os` contexts added to every event. */
+	contexts: () => Record<string, Record<string, unknown>>;
+	normalizeFilename?: FilenameNormalizer;
+	/** Installs the runtime's hooks for unhandled errors; returns the function that removes them. */
+	install?: (hooks: RuntimeHooks) => () => void;
+}
+
+export interface RuntimeHooks {
+	/**
+	 * Captures an error nobody caught (`handled: false`), always as an error
+	 * (never through the `{ message }` rule). `level`: `fatal` when the
+	 * process is about to stop, `error` when it keeps running.
+	 */
+	captureUnhandled: (thrown: unknown, mechanismType: string, level?: Level) => string;
+	flush: (timeoutMs: number) => Promise<boolean>;
+}
+
+export interface SentinelApi {
+	/** Starts the SDK. Returns `false` (and stays off) when the DSN is missing or invalid. */
+	start(options: SentinelOptions): boolean;
+	/**
+	 * Captures an error (or any thrown value), or a message with
+	 * `capture({ message, level })`. Returns the event id, or `''` when the SDK
+	 * is off or `beforeSend` dropped it. Returns right away; never throws.
+	 */
+	capture(errorOrMessage: unknown, context?: CaptureContext): string;
+	addBreadcrumb(breadcrumb: BreadcrumbInput): void;
+	setTag(key: string, value: Primitive | undefined): void;
+	setTags(tags: Record<string, Primitive | undefined>): void;
+	/** Only `id` is kept (D20). `null` clears it. */
+	setUser(user: { id: string | number } | null): void;
+	setContext(name: string, context: Record<string, unknown> | null): void;
+	/**
+	 * Runs `callback` with a copy of the scope; captures made synchronously
+	 * inside it use the copy. For work that awaits, pass a `CaptureContext`
+	 * to `capture` instead.
+	 */
+	withScope<T>(callback: (scope: Scope) => T): T;
+	/** Waits until queued events are sent (`true`) or `timeoutMs` passes (`false`). */
+	flush(timeoutMs?: number): Promise<boolean>;
+	/** Flushes, then turns the SDK off and removes its runtime hooks. */
+	close(timeoutMs?: number): Promise<boolean>;
+	isEnabled(): boolean;
+}
+
+/** Test seams; not part of the public options. */
+export interface SentinelInternals {
+	clock?: Clock;
+	newEventId?: () => string;
+	fetch?: FetchLike;
+}
+
+function defaultEventId(): string {
+	return crypto.randomUUID().replace(/-/g, '');
+}
+
+/** Builds the `Sentinel` facade for one runtime. Every public method is guarded: none throws (R13). */
+export function createSentinel(
+	adapter: RuntimeAdapter,
+	internals: SentinelInternals = {},
+): SentinelApi {
+	const clock = internals.clock ?? systemClock;
+	const warn = createWarner(() => clock.now());
+	let client: Client | null = null;
+	let scope = new Scope(() => clock.now());
+	let uninstall: (() => void) | null = null;
+
+	const guard = <T>(fallback: T, run: () => T): T => {
+		try {
+			return run();
+		} catch (error) {
+			warn(`internal error: ${error instanceof Error ? error.message : String(error)}`);
+			return fallback;
+		}
+	};
+
+	const captureWith = (target: Scope, value: unknown, context?: CaptureContext): string => {
+		if (!client) return '';
+		if (isMessageInput(value))
+			return client.captureMessage(value.message, value.level, target, context);
+		return client.captureError(value, target, context);
+	};
+
+	const api: SentinelApi = {
+		start(options) {
+			return guard(false, () => {
+				if (client) {
+					warn('Sentinel.start called twice: the second call was ignored');
+					return true;
+				}
+				const dsn = parseDsn(options?.dsn);
+				if (!dsn) {
+					warn('missing or invalid DSN: the SDK stays off');
+					return false;
+				}
+				const fetchFn = internals.fetch ?? options.fetch ?? globalThis.fetch?.bind(globalThis);
+				if (typeof fetchFn !== 'function') {
+					warn('no fetch in this runtime: the SDK stays off');
+					return false;
+				}
+				client = new Client(options, {
+					dsn,
+					platform: adapter.platform,
+					runtimeContexts: () => guard({}, adapter.contexts),
+					normalizeFilename: adapter.normalizeFilename ?? ((path) => path),
+					fetch: fetchFn,
+					clock,
+					newEventId: internals.newEventId ?? defaultEventId,
+					warn,
+				});
+				if (adapter.install && options.captureUnhandled !== false) {
+					uninstall = adapter.install({
+						captureUnhandled: (thrown, mechanismType, level = 'fatal') =>
+							guard('', () => {
+								const mechanism: Mechanism = { type: mechanismType, handled: false };
+								return client ? client.captureError(thrown, scope, { mechanism, level }) : '';
+							}),
+						flush: (timeoutMs) => api.flush(timeoutMs),
+					});
+				}
+				return true;
+			});
+		},
+
+		capture(value, context) {
+			return guard('', () => captureWith(scope, value, context));
+		},
+
+		addBreadcrumb(breadcrumb) {
+			guard(undefined, () => {
+				scope.addBreadcrumb(breadcrumb);
+			});
+		},
+
+		setTag(key, value) {
+			guard(undefined, () => {
+				scope.setTag(key, value);
+			});
+		},
+
+		setTags(tags) {
+			guard(undefined, () => {
+				scope.setTags(tags);
+			});
+		},
+
+		setUser(user) {
+			guard(undefined, () => {
+				scope.setUser(user);
+			});
+		},
+
+		setContext(name, context) {
+			guard(undefined, () => {
+				scope.setContext(name, context);
+			});
+		},
+
+		withScope(callback) {
+			const previous = scope;
+			scope = previous.clone();
+			try {
+				return callback(scope);
+			} finally {
+				scope = previous;
+			}
+		},
+
+		async flush(timeoutMs = DEFAULT_FLUSH_MS) {
+			try {
+				return client ? await client.flush(timeoutMs) : true;
+			} catch {
+				return false;
+			}
+		},
+
+		async close(timeoutMs = DEFAULT_FLUSH_MS) {
+			const flushed = await api.flush(timeoutMs);
+			guard(undefined, () => {
+				uninstall?.();
+				uninstall = null;
+				client?.close();
+				client = null;
+				scope = new Scope(() => clock.now());
+			});
+			return flushed;
+		},
+
+		isEnabled() {
+			return client !== null;
+		},
+	};
+	return api;
+}
+
+export type { CaptureContext, Level, SentinelOptions };

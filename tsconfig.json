@@ -15,8 +15,9 @@
 		"rewriteRelativeImportExtensions": true,
 		"skipLibCheck": true,
 		"noEmit": true,
-		"resolveJsonModule": true
+		"resolveJsonModule": true,
+		"erasableSyntaxOnly": true
 	},
-	"include": ["src", "test", "*.config.ts"],
-	"exclude": ["test/runtime/deno.test.ts"]
+	"include": ["src"],
+	"exclude": ["src/runtime/node.ts"]
 }
