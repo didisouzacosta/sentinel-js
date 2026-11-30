@@ -16,6 +16,8 @@ describe('SDK identity', () => {
 		expect(jsr.name).toBe(pkg.name);
 		expect(jsr.version).toBe(pkg.version);
 		expect(jsr.license).toBe(pkg.license);
-		expect(Object.keys(jsr.exports)).toEqual(Object.keys(pkg.exports));
+		expect(Object.keys(jsr.exports)).toEqual(
+			Object.keys(pkg.exports).filter((entry) => entry !== './package.json'),
+		);
 	});
 });

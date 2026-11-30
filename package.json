@@ -50,6 +50,23 @@
 		"./hono": {
 			"types": "./dist/runtime/hono.d.ts",
 			"default": "./dist/runtime/hono.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"typesVersions": {
+		"*": {
+			"node": [
+				"./dist/runtime/node.d.ts"
+			],
+			"deno": [
+				"./dist/runtime/deno.d.ts"
+			],
+			"cloudflare": [
+				"./dist/runtime/cloudflare.d.ts"
+			],
+			"hono": [
+				"./dist/runtime/hono.d.ts"
+			]
 		}
 	},
 	"publishConfig": {
