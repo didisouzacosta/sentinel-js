@@ -36,8 +36,8 @@ escopo explícito.
 - Dependências permitidas:
   - nenhuma de runtime (D11);
   - de desenvolvimento só Biome, TypeScript, Vitest, `@cloudflare/vitest-plugin` e `@types/node`
-    (só tipos, para `src/runtime/node.ts` e os testes; adicionado na fase 1, pendente do ok do
-    dono);
+    (só tipos, para `src/runtime/node.ts` e os testes; adicionado na fase 1, coberto pela
+    autorização do dono de 30/11/2026 para seguir o plano inteiro);
   - qualquer nova dependência precisa da aprovação do dono;
   - o Hono entra como peer dependency opcional na fase 2 (D19).
 - APIs: só APIs da web nas pastas comuns (`fetch`, `crypto.randomUUID`, `TextEncoder`,
