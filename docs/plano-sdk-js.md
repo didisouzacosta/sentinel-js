@@ -223,8 +223,8 @@ app.use('*', sentinel());   // captura no onError, tags de rota/método/request_
 - nível 2 em `transport/`, `envelope/` e `runtime/`: Manager planeja, Developer implementa com TDD, outro Manager revisa;
 - nível 1 no restante;
 - um PR por fase;
-- toda fase com código termina com um `/code-review` do diff do PR. Os apontamentos reais são corrigidos antes do merge, ou têm o motivo registrado no PR;
-- o merge depende do code review, do CI verde e do ok do dono.
+- toda fase termina com um `/code-review` e uma análise de segurança do diff do PR. Os apontamentos reais são corrigidos antes do merge, ou têm o motivo registrado no PR;
+- o merge depende das duas revisões, do CI verde e do ok do dono.
 
 ## Riscos e pontos em aberto
 
@@ -239,7 +239,7 @@ app.use('*', sentinel());   // captura no onError, tags de rota/método/request_
 | Fase | Estado |
 |---|---|
 | 0 — Repositório | ✅ 30/11/2026: pacote ESM sem dependências de runtime, TypeScript 7 com imports `.ts` reescritos no build, Biome, Vitest, testes de carga em Node, Deno e workerd, CI nos três; `AGENTS.md` da base compartilhada sem as ferramentas de Swift (ver `.ai/PROJECT_GUIDE.md`) |
-| 1 — Núcleo e Node | pendente |
+| 1 — Núcleo e Node | ✅ 30/11/2026: R1–R9 e R13; AC1 (unidade), AC2 (fixture byte a byte, aceita pelo servidor em `sentinel-js-contract.test.ts`) e AC3 em Node (exemplo contra um Sentinel local: erro tratado e crash viram issues com tags, usuário e `request` sem credenciais). Mudança em relação ao plano: os frames não levam `abs_path`, porque o caminho absoluto pode trazer a pasta do usuário (D7) |
 | 2 — Cloudflare, Hono e piloto | pendente |
 | 3 — Deno | pendente |
 | 4 — Publicação e guias | pendente |

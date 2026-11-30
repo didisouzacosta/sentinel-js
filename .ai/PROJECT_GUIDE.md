@@ -26,8 +26,8 @@ escopo explícito.
   - Deno 2+;
   - Cloudflare Workers com `compatibility_date` atual e sem `nodejs_compat`.
 - Projeto: um pacote npm na raiz (`package.json`, ESM, `"private": true` até a fase 4).
-- Entradas: hoje só `.` (`src/index.ts`). As entradas `/node`, `/deno`, `/cloudflare` e `/hono`
-  chegam nas fases 1 a 3.
+- Entradas: `.` (`src/index.ts`, só tipos e identidade) e `./node` (`src/runtime/node.ts`). As
+  entradas `/deno`, `/cloudflare` e `/hono` chegam nas fases 2 e 3.
 - Linguagem e versão:
   - TypeScript 7 (`tsc`), `strict`, `noUncheckedIndexedAccess` e `exactOptionalPropertyTypes`;
   - imports relativos com extensão `.ts` (`allowImportingTsExtensions`), que o build reescreve para
@@ -35,12 +35,18 @@ escopo explícito.
     workerd e no `dist/` do npm.
 - Dependências permitidas:
   - nenhuma de runtime (D11);
-  - de desenvolvimento só Biome, TypeScript, Vitest e `@cloudflare/vitest-plugin`;
+  - de desenvolvimento só Biome, TypeScript, Vitest, `@cloudflare/vitest-plugin` e `@types/node`
+    (só tipos, para `src/runtime/node.ts` e os testes; adicionado na fase 1, pendente do ok do
+    dono);
   - qualquer nova dependência precisa da aprovação do dono;
   - o Hono entra como peer dependency opcional na fase 2 (D19).
 - APIs: só APIs da web nas pastas comuns (`fetch`, `crypto.randomUUID`, `TextEncoder`,
-  `AbortSignal.timeout`). O `tsconfig.json` usa `lib` ES2023 + DOM e `types: []`, para que um
-  `process` ou `Deno` fora de `src/runtime/` não compile.
+  `AbortSignal.timeout`). O `tsconfig.json` cobre só `src/` (sem `src/runtime/node.ts`), com `lib`
+  ES2023 + DOM e `types: []`, para que um `process` ou `Deno` fora de `src/runtime/` não compile.
+  Os testes ficam no `tsconfig.node.json`: os tipos do Vitest trazem os do Node e tornariam
+  `process` global em todo o projeto.
+- Sintaxe só apagável (`erasableSyntaxOnly`): sem `enum`, `namespace` nem parameter properties.
+  Assim o Node 22 roda o código-fonte direto (`--experimental-strip-types`) nos testes de runtime.
 
 ## Coordenação dos subagentes
 
@@ -84,9 +90,12 @@ usa começa.
 - Identidade: `src/version.ts`, com `SDK_NAME = 'sentinel.javascript'` e `SDK_VERSION` igual ao
   `package.json`, o que é conferido por teste.
 - Testes:
-  - `test/` espelha `src/`;
-  - `test/runtime/` tem as suítes que rodam dentro de cada runtime;
-  - fixtures em `test/fixtures/` (a do contrato chega na fase 1).
+  - `test/` espelha `src/`, com dublês em `test/support/fakes.ts` (relógio e `fetch`);
+  - `test/runtime/` tem as suítes de cada runtime. `node.test.ts` sobe processos filhos
+    (`test/runtime/node-fixtures/`) contra um servidor HTTP local;
+  - `test/contract.test.ts` e `test/fixtures/handled-error.envelope` formam o contrato com o
+    servidor (cópia em `sentinel-lab/packages/workers-sentinel/test/fixtures/sentinel-js-handled-error.envelope`).
+- Exemplos: `examples/node/` (AC3).
 
 ## Estado, concorrência e efeitos
 
@@ -135,7 +144,9 @@ usa começa.
 
 ## Testes e validação
 
-- Unidade (Node): `npm test` (Vitest; exclui `test/runtime/`).
+- Unidade e runtime Node: `npm test` (Vitest; exclui só as suítes de workerd e Deno).
+- Contrato: `RECORD_FIXTURES=1 npm test -- contract` regrava a fixture. Copie para o sentinel-lab no
+  mesmo PR.
 - workerd: `npm run test:workerd`. O `vitest.workers.config.ts` roda `test/runtime/workerd.test.ts`
   dentro do workerd, com `@cloudflare/vitest-plugin`, sem `nodejs_compat`.
 - Deno: `npm run test:deno` (`deno test --no-npm test/runtime/deno.test.ts`) e
@@ -153,9 +164,12 @@ usa começa.
 ## Entrega
 
 - Checklist de aceitação: os critérios da fase em `docs/plano-sdk-js.md` e o CI verde.
-- Um PR por fase. Toda fase com código termina com um `/code-review` do diff do PR. Os apontamentos
-  reais são corrigidos, ou têm o motivo registrado no PR quando não forem corrigidos. O merge vem
-  depois do code review, do CI verde e do ok do dono (regra do dono, 30/11/2026).
+- Um PR por fase. Toda fase termina com duas revisões do diff do PR:
+  - um `/code-review`;
+  - uma análise de segurança (`security-review`), olhando vazamento de dados (PII, segredos, caminhos),
+    o que vai pela rede, entrada não confiável e dependências.
+  Os apontamentos reais são corrigidos, ou têm o motivo registrado no PR quando não forem corrigidos.
+  O merge vem depois das duas revisões, do CI verde e do ok do dono (regras do dono, 30/11/2026).
 - Arquivos de documentação a atualizar:
   - README;
   - CHANGELOG (`[Unreleased]`);

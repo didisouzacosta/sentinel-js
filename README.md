@@ -2,7 +2,53 @@
 
 Our own JavaScript SDK for sending errors from server applications (Node, Deno and Cloudflare Workers) to [Sentinel](https://github.com/didisouzacosta/sentinel-lab). It has no dependency on any `@sentry/*` package, or on any other library. It is the server-side counterpart of [SentinelKit](https://github.com/didisouzacosta/sentinel-ios), the iOS SDK.
 
-> **Status: phase 0 (repository).** The package skeleton loads in Node, Deno and workerd, and CI runs on all three. The SDK itself starts in phase 1. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](docs/plano-sdk-js.md).
+> **Status: phase 1 (core and Node).** The Node entry works end to end against Sentinel. Cloudflare Workers, Hono and Deno come in phases 2 and 3. Nothing is published yet (phase 4); install it from GitHub. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](docs/plano-sdk-js.md).
+
+## Node (22+)
+
+```ts
+import { Sentinel } from '@didisouzacosta/sentinel/node';
+
+Sentinel.start({
+  dsn: process.env.SENTINEL_DSN, // Sentinel → Project settings → Client keys
+  release: 'api@1.4.0',
+  environment: 'production', // the default
+});
+
+try {
+  await chargeCard(order);
+} catch (error) {
+  Sentinel.capture(error, { tags: { route: '/orders' } });
+}
+
+Sentinel.capture({ message: 'Queue is full', level: 'warning' });
+Sentinel.setTag('region', 'sa-east');
+Sentinel.setUser({ id: 'business_123' }); // only an id, never e-mail or IP
+Sentinel.addBreadcrumb({ category: 'db', message: 'select orders' });
+await Sentinel.flush(2000); // optional: wait for delivery
+```
+
+- **Errors nobody catches** are captured as `fatal`:
+  - `uncaughtException`: the error is printed, then after up to 2 s spent sending it, the process exits with code 1, as Node does. If your app has its own `uncaughtException` listener, the process is left to it.
+  - Unhandled rejections: in Node's default mode they crash the process, and are captured on the way out.
+  - With `--unhandled-rejections=warn`, `warn-with-error-code` or `none`, rejections are captured as `error` and the process keeps running, with Node's warning and exit code unchanged.
+- **Delivery:** events wait in memory (30 by default; the oldest waiting one is dropped first) and are sent one by one.
+  - A 429 waits for `Retry-After` (at least 1 s).
+  - Server and network errors retry after 30 s, doubling up to 1 h.
+  - `beforeExit` and `SIGTERM` flush first, for up to 2 s. After the flush, `SIGTERM` ends the process unless your app listens to it. A request already in flight can keep the process alive for up to 10 s on `beforeExit`.
+  - `flush(ms)` and `close(ms)` always settle by their deadline, even when Sentinel is unreachable.
+  - Nothing is written to disk.
+- **Privacy by default:**
+  - no request body, no client IP;
+  - request headers are an **allowlist** (`accept*`, `cache-control`, `content-*`, `host`, `origin`, `referer`, `user-agent`, `x-request-id`, `x-correlation-id`, `cf-ray`, `x-forwarded-proto`, `x-forwarded-host`). Everything else is dropped: `Authorization`, cookies, API keys, every client-IP header;
+  - secret-looking query values (token, key, secret, password, auth, signature, session, jwt…) are masked in the URL and in `Referer`/`Origin`;
+  - file paths: under the working directory they become relative; under the home directory they start with `~`; there is never an `abs_path`;
+  - `beforeSend` can change or drop any event; add the headers you need there.
+- **Per-request context:** pass `{ tags, user, request, contexts, fingerprint, level }` as the second argument of `capture`. The shared scope (`setTag`, `setUser`) is for things that hold for the whole process.
+- **`capture` never throws.** It returns the event id, or `''` when the SDK is off, `beforeSend` dropped the event, or it could not be encoded (a `toJSON` that throws). Cycles and BigInts in contexts are encoded as `"[Circular]"` and text.
+- **`capture({ message, level })` sends a message.** A plain object whose only keys are `message` (a string) and `level` is read as a message, not as an error: a JSON API error like `{ message: 'Not found' }` passed to `capture` becomes a message event. Wrap it in an `Error` to capture it as an error. Errors the runtime catches by itself are always captured as errors.
+
+Until phase 4 publishes the package, install it from GitHub: `npm install github:didisouzacosta/sentinel-js`. npm runs the `prepare` script, which builds `dist/`.
 
 ## Development
 

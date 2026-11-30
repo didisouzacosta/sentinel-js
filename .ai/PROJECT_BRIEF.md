@@ -36,11 +36,10 @@
 
 ## Recursos e limites
 
-- Recursos disponíveis: nenhum ainda. A fase 0 entrega só o esqueleto do pacote e a prova de que ele
-  carrega em Node, Deno e workerd.
-- Recursos planejados, mas ainda não conectados (fases 1 a 5 do plano):
-  - captura, escopo, privacidade, transporte e fila;
-  - as entradas por runtime e o middleware do Hono;
+- Recursos disponíveis (fase 1): a entrada `./node`, com captura, escopo, privacidade, transporte e
+  fila, e os ganchos de processo do Node.
+- Recursos planejados, mas ainda não conectados (fases 2 a 5 do plano):
+  - as entradas `/cloudflare`, `/hono` e `/deno`;
   - a publicação.
 - Limites conhecidos (D3, D4):
   - sem tracing, sessões, profiling ou source maps;
@@ -59,11 +58,11 @@
 
 ## Validação
 
-- Validações concluídas (fase 0):
-  - `npm test`, `npm run test:workerd` e `npm run test:deno` passam localmente (Node 26, workerd e
-    Deno 2.9);
-  - typecheck, lint e build passam.
-- Validações pendentes: AC1–AC7 (`docs/plano-sdk-js.md`).
+- Validações concluídas:
+  - fase 0: o pacote carrega em Node, workerd e Deno;
+  - fase 1: AC1 (92 testes), AC2 (fixture aceita pelo servidor) e AC3 em Node (exemplo contra um
+    Sentinel local em 30/11/2026).
+- Validações pendentes: AC3 (Worker e Deno), AC4 a AC7.
 - Condições de serviço:
   - um Sentinel local (`wrangler dev` do sentinel-lab) para a integração;
   - o projeto de teste em produção para o AC4;
@@ -72,13 +71,15 @@
 ## Mapa de fontes
 
 - Identidade do SDK: `src/version.ts`, reexportada por `src/index.ts`.
-- Todos os outros fluxos ainda não têm código. O alvo de cada pasta está em `.ai/PROJECT_GUIDE.md`
-  → "Arquitetura".
+- Fachada: `src/core/sentinel.ts` (`createSentinel`). O Node a instancia em `src/runtime/node.ts`.
+- Evento: `src/core/client.ts`, `src/core/exception.ts`, `src/stack/parse.ts`, `src/core/scope.ts` e
+  `src/core/privacy.ts`.
+- Envio: `src/envelope/`, `src/transport/transport.ts` e `src/transport/queue.ts`.
 
 ## Pendências e decisões
 
-- Pendência: a fase 1 (núcleo e Node) é a próxima. Kaneo SMS-11 (JS1).
+- Pendência: a fase 2 (Cloudflare, Hono e piloto) é a próxima. Kaneo SMS-12 (JS2).
 - Decisão: as decisões D1–D25 estão no plano; as convenções de build estão no guia.
 - Decisão (30/11/2026): o mínimo passou de Node 20 para Node 22, porque o 20 saiu de suporte em
   30/04/2026 (D10).
-- Próximo passo: fase 1, com processo nível 2 em `envelope/`, `transport/` e `runtime/`.
+- Próximo passo: fase 2, com processo nível 2 em `runtime/`.

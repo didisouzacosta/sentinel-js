@@ -9,3 +9,16 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 - Plan for the SDK (`docs/plano-sdk-js.md`).
 - Repository skeleton: ESM package with no runtime dependencies, TypeScript, Biome, Vitest, runtime smoke tests for Node, Deno and workerd, and CI for all three.
 - Node 22 is the minimum (`engines`); Node 20 is out of support since April 2026.
+- Core (runtime-neutral):
+  - DSN parsing and envelope encoding (sorted keys, item length in UTF-8 bytes, ISO timestamps);
+  - V8 stack parser with `in_app`;
+  - `cause` chains (up to 5);
+  - scope (50 tags, last 50 breadcrumbs, user with only an id, contexts);
+  - request privacy (no body, credentials, cookies or client IP headers; secret query values masked);
+  - transport mapping 2xx / 429 / 4xx / 5xx with `Retry-After`;
+  - in-memory delivery queue with 30 s to 1 h backoff, and `flush`.
+- `@didisouzacosta/sentinel/node`:
+  - `Sentinel.start`, `capture` (errors and `{ message, level }`, with per-call context), `addBreadcrumb`, `setTag`/`setTags`, `setUser`, `setContext`, `withScope`, `flush` and `close`;
+  - hooks for `uncaughtException`, unhandled rejections, `beforeExit` and `SIGTERM`;
+  - file paths relative to the working directory.
+- Contract fixture `test/fixtures/handled-error.envelope`, also checked by the Sentinel server.
