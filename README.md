@@ -2,7 +2,7 @@
 
 Our own JavaScript SDK for sending errors from server applications (Node, Deno and Cloudflare Workers) to [Sentinel](https://github.com/didisouzacosta/sentinel-lab). It has no dependency on any `@sentry/*` package, or on any other library. It is the server-side counterpart of [SentinelKit](https://github.com/didisouzacosta/sentinel-ios), the iOS SDK.
 
-> **Status: phase 2 (Cloudflare Workers and Hono).** Node, Cloudflare Workers and Hono work end to end against Sentinel. Deno comes in phase 3. Nothing is published yet (phase 4); install it from GitHub. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](docs/plano-sdk-js.md).
+> **Status: phase 3 (Deno).** Node, Deno, Cloudflare Workers and Hono work end to end against Sentinel. Nothing is published yet (phase 4); install it from GitHub. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](docs/plano-sdk-js.md).
 
 ## Node (22+)
 
@@ -47,6 +47,30 @@ await Sentinel.flush(2000); // optional: wait for delivery
 - **Per-request context:** pass `{ tags, user, request, contexts, fingerprint, level }` as the second argument of `capture`. The shared scope (`setTag`, `setUser`) is for things that hold for the whole process.
 - **`capture` never throws.** It returns the event id, or `''` when the SDK is off, `beforeSend` dropped the event, or it could not be encoded (a `toJSON` that throws). Cycles and BigInts in contexts are encoded as `"[Circular]"` and text.
 - **`capture({ message, level })` sends a message.** A plain object whose only keys are `message` (a string) and `level` is read as a message, not as an error: a JSON API error like `{ message: 'Not found' }` passed to `capture` becomes a message event. Wrap it in an `Error` to capture it as an error. Errors the runtime catches by itself are always captured as errors.
+
+## Deno (2+)
+
+```ts
+import { Sentinel } from '@didisouzacosta/sentinel/deno';
+
+Sentinel.start({ dsn: Deno.env.get('SENTINEL_DSN'), release: 'api@1.4.0' });
+
+Deno.serve(async (request) => {
+  try {
+    return await handle(request);
+  } catch (error) {
+    Sentinel.capture(error, { request }); // a Request is fine: only safe headers and a masked URL are sent
+    return new Response('Internal error', { status: 500 });
+  }
+});
+```
+
+- **Permissions:** the SDK needs only `--allow-net=<DSN host>`. It never reads files or environment variables, so Deno never prompts for it (reading `SENTINEL_DSN` as above is your app's `--allow-env`).
+- **Errors nobody catches** (an uncaught throw, an unhandled rejection, a throw at the top level of the main module) are captured as `fatal`. The SDK holds Deno's exit, prints the error the way Deno does, sends it for up to 2 s, then exits with code 1.
+  - If your app's own `error` or `unhandledrejection` listener calls `preventDefault()`, your app keeps running and the event is captured as `error`.
+- **Delivery:** the same queue as on Node. When the event loop runs out of work, the SDK sends what is waiting (once, for up to 2 s), so a script that ends normally does not lose its last events. Retries never keep a finished script alive.
+- **File paths:** under the main module's folder they become relative (`main.ts`, `lib/db.ts`); under a home folder they start with `~`. Frames from `jsr.io`, `deno.land` or other URLs, and from Deno's npm cache, are not marked in app.
+- **Not covered:** `SIGTERM` and `SIGINT`. Deno ends right away on them, and re-raising a signal needs `--allow-run`. On a server, call `await Sentinel.flush()` in your own shutdown handler.
 
 ## Cloudflare Workers
 

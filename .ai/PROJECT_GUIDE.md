@@ -26,8 +26,8 @@ escopo explícito.
   - Deno 2+;
   - Cloudflare Workers com `compatibility_date` atual e sem `nodejs_compat`.
 - Projeto: um pacote npm na raiz (`package.json`, ESM, `"private": true` até a fase 4).
-- Entradas: `.` (`src/index.ts`, só tipos e identidade) e `./node` (`src/runtime/node.ts`). As
-  entradas `/deno`, `/cloudflare` e `/hono` chegam nas fases 2 e 3.
+- Entradas: `.` (`src/index.ts`, só tipos e identidade), `./node`, `./deno`, `./cloudflare` e
+  `./hono` (`src/runtime/`).
 - Linguagem e versão:
   - TypeScript 7 (`tsc`), `strict`, `noUncheckedIndexedAccess` e `exactOptionalPropertyTypes`;
   - imports relativos com extensão `.ts` (`allowImportingTsExtensions`), que o build reescreve para

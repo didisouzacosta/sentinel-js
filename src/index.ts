@@ -1,6 +1,6 @@
 /**
  * Runtime-neutral exports. Apps import a runtime entry instead:
- * `@didisouzacosta/sentinel/node` (and, in later phases, `/deno`, `/cloudflare`, `/hono`).
+ * `@didisouzacosta/sentinel/node`, `/deno`, `/cloudflare` or `/hono`.
  */
 export type { CaptureContext, MessageInput, SentinelOptions } from './core/options.ts';
 export type { BreadcrumbInput, Primitive } from './core/scope.ts';

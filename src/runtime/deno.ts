@@ -1,0 +1,195 @@
+import {
+	createSentinel,
+	type RuntimeAdapter,
+	type RuntimeHooks,
+	type SentinelApi,
+} from '../core/sentinel.ts';
+import { anonymizeHome, type FilenameNormalizer } from '../stack/parse.ts';
+import { type Clock, systemClock } from '../transport/queue.ts';
+
+/** How long an exiting process waits for its events to be sent (R10, same as Node). */
+export const EXIT_FLUSH_MS = 2000;
+
+/**
+ * The part of the `Deno` namespace the SDK uses. None of it needs a
+ * permission, so the SDK runs with `--allow-net=<DSN host>` alone and never
+ * makes Deno prompt (R10).
+ */
+export interface DenoLike {
+	version: { deno: string };
+	build: { os: string };
+	mainModule?: string;
+	exit(code: number): never;
+	unrefTimer?(id: number): void;
+}
+
+/** The global `error`, `unhandledrejection` and `beforeunload` events, as Deno dispatches them. */
+export interface GlobalEventsLike {
+	addEventListener(type: string, listener: (event: Event) => void): void;
+	removeEventListener(type: string, listener: (event: Event) => void): void;
+}
+
+function denoNamespace(): DenoLike | undefined {
+	return (globalThis as { Deno?: DenoLike }).Deno;
+}
+
+/**
+ * Paths become stable and anonymous before they leave the process (D7).
+ * Deno can only give the working directory and the home directory with
+ * `--allow-read` and `--allow-env`, so the main module's folder stands in for
+ * the working directory: paths under it become relative. Other paths under a
+ * usual home folder start with `~`.
+ */
+export function denoPathNormalizer(mainModule: string | undefined): FilenameNormalizer {
+	let base = '';
+	if (mainModule?.startsWith('file://')) {
+		try {
+			const path = decodeURIComponent(new URL(mainModule).pathname);
+			// `/C:/app/main.ts` → `C:/app/main.ts`, as the stack parser does
+			const native = /^\/[A-Za-z]:\//.test(path) ? path.slice(1) : path;
+			base = native.slice(0, native.lastIndexOf('/') + 1);
+		} catch {
+			base = '';
+		}
+	}
+	return (raw) => {
+		const path = raw.replace(/\\/g, '/');
+		if (base && path.startsWith(base)) return path.slice(base.length);
+		return anonymizeHome(path);
+	};
+}
+
+/**
+ * Retry timers must not keep a finished script alive. Deno 2.9 returns a
+ * Node-style `Timeout` with `unref()`; earlier 2.x versions return a number
+ * for `Deno.unrefTimer`.
+ */
+export function denoClock(deno: DenoLike | undefined): Clock {
+	return {
+		now: () => Date.now(),
+		setTimeout: (callback, ms, background = false) => {
+			const handle = globalThis.setTimeout(callback, ms) as unknown;
+			if (!background) return handle;
+			try {
+				const unref = (handle as { unref?: () => void } | null)?.unref;
+				if (typeof unref === 'function') unref.call(handle);
+				else if (typeof handle === 'number') deno?.unrefTimer?.(handle);
+			} catch {
+				// a timer the runtime cannot unref
+			}
+			return handle;
+		},
+		clearTimeout: systemClock.clearTimeout,
+	};
+}
+
+function printUnhandled(error: unknown, inPromise: boolean): void {
+	try {
+		// Deno's own wording, since the SDK stops Deno from printing it.
+		console.error(inPromise ? 'error: Uncaught (in promise)' : 'error: Uncaught', error);
+	} catch {
+		// stderr closed
+	}
+}
+
+/**
+ * Deno hooks (R10), on the global event target:
+ * - `error` (an uncaught throw) and `unhandledrejection` (a rejection nobody
+ *   handled, including a throw at the top level of the main module) are
+ *   captured. Deno exits on them unless a listener calls `preventDefault()`.
+ *   The SDK calls it so the event can be sent, then prints the error like
+ *   Deno, flushes for up to 2 s and exits with code 1: the same outcome,
+ *   just later.
+ * - When the app's own listener calls `preventDefault()` (before or after
+ *   the SDK's), the app keeps running: the event goes as `error`, not
+ *   `fatal`, and the SDK does not exit.
+ * - `beforeunload` (the event loop ran out of work) flushes once, keeping the
+ *   loop alive until the flush ends.
+ */
+export function installDenoHooks(
+	target: GlobalEventsLike,
+	deno: DenoLike,
+	hooks: RuntimeHooks,
+): () => void {
+	let exiting = false;
+	let flushedBeforeUnload = false;
+
+	const handle = (event: Event, thrown: unknown, mechanismType: string, inPromise: boolean) => {
+		if (exiting) {
+			// Another error while the first is being sent: keep Deno from exiting before the flush ends.
+			hooks.captureUnhandled(thrown, mechanismType);
+			event.preventDefault();
+			return;
+		}
+		if (event.defaultPrevented) {
+			hooks.captureUnhandled(thrown, mechanismType, 'error');
+			return;
+		}
+		// Listeners run synchronously; whether the app also called preventDefault is known right after.
+		let appPrevented = false;
+		const original = event.preventDefault;
+		try {
+			event.preventDefault = () => {
+				appPrevented = true;
+				original.call(event);
+			};
+		} catch {
+			// a frozen event: the app's call cannot be seen
+		}
+		original.call(event);
+		queueMicrotask(() => {
+			if (appPrevented) {
+				hooks.captureUnhandled(thrown, mechanismType, 'error');
+				return;
+			}
+			hooks.captureUnhandled(thrown, mechanismType);
+			exiting = true;
+			// Printed first: if the process is killed during the flush, the error is still in the logs.
+			printUnhandled(thrown, inPromise);
+			void hooks.flush(EXIT_FLUSH_MS).finally(() => {
+				deno.exit(1);
+			});
+		});
+	};
+
+	const onError = (event: Event) => {
+		handle(event, (event as ErrorEvent).error, 'onerror', false);
+	};
+	const onRejection = (event: Event) => {
+		handle(event, (event as PromiseRejectionEvent).reason, 'onunhandledrejection', true);
+	};
+	const onBeforeUnload = (event: Event) => {
+		if (exiting || flushedBeforeUnload) return;
+		flushedBeforeUnload = true;
+		event.preventDefault();
+		void hooks.flush(EXIT_FLUSH_MS);
+	};
+
+	target.addEventListener('error', onError);
+	target.addEventListener('unhandledrejection', onRejection);
+	target.addEventListener('beforeunload', onBeforeUnload);
+	return () => {
+		target.removeEventListener('error', onError);
+		target.removeEventListener('unhandledrejection', onRejection);
+		target.removeEventListener('beforeunload', onBeforeUnload);
+	};
+}
+
+const deno = denoNamespace();
+
+export const denoAdapter: RuntimeAdapter = {
+	platform: 'javascript',
+	contexts: () => ({
+		runtime: { name: 'deno', version: deno?.version.deno },
+		os: { name: deno?.build.os },
+	}),
+	normalizeFilename: denoPathNormalizer(deno?.mainModule),
+	install: (hooks) =>
+		deno ? installDenoHooks(globalThis as unknown as GlobalEventsLike, deno, hooks) : () => {},
+};
+
+/** The SDK for Deno 2+. `Sentinel.start({ dsn })` once at startup; needs only `--allow-net=<DSN host>`. */
+export const Sentinel: SentinelApi = createSentinel(denoAdapter, { clock: denoClock(deno) });
+
+export type { CaptureContext, Level, SentinelApi, SentinelOptions } from '../core/sentinel.ts';
+export type { SentinelEvent } from '../model/event.ts';

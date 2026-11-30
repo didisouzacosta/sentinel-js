@@ -30,4 +30,10 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
   - It skips `HTTPException` below 500.
   - It does not depend on Hono.
 - Frames from runtime module schemes (`cloudflare-internal:`, `cloudflare:`, `node:`, `ext:`, `deno:`…) are not marked in app; found in the Tem Horário pilot, where a D1 failure was titled by the runtime's own frame.
+- `@didisouzacosta/sentinel/deno` (Deno 2+), needing only `--allow-net=<DSN host>`:
+  - captures `error` and `unhandledrejection` on `globalThis` as `fatal`, then prints like Deno, flushes for up to 2 s and exits with code 1; when the app's own listener calls `preventDefault()`, the event is an `error` and the app keeps running;
+  - flushes once on `beforeunload`, when the event loop runs out of work;
+  - retry timers never keep a finished script alive (`Timeout.unref()` on Deno 2.9+, `Deno.unrefTimer` before);
+  - file paths relative to the main module's folder.
+- Frames from modules loaded from a URL (`https://jsr.io/…`, `https://deno.land/…`) and from Deno's npm cache are not marked in app.
 - `flush(timeoutMs, { retryNow: false })`: sends only what may be sent now and settles as soon as the queue can only wait (used after each Worker request).

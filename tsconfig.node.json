@@ -4,5 +4,11 @@
 		"types": ["node"]
 	},
 	"include": ["src", "test", "examples/node", "*.config.ts"],
-	"exclude": ["test/runtime/deno.test.ts", "test/runtime/workerd.test.ts", "test/types"]
+	"exclude": [
+		"test/runtime/deno.test.ts",
+		"test/runtime/deno-fixtures",
+		"examples/deno",
+		"test/runtime/workerd.test.ts",
+		"test/types"
+	]
 }

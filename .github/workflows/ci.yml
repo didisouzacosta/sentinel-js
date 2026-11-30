@@ -51,8 +51,8 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno check test/runtime/deno.test.ts
-      - run: deno test --no-npm test/runtime/deno.test.ts
+      - run: deno check test/runtime/deno.test.ts test/runtime/deno-fixtures examples/deno
+      - run: deno test --no-npm --allow-run --allow-net=127.0.0.1 --allow-read test/runtime/deno.test.ts
 
   workerd:
     name: Cloudflare Workers (workerd)

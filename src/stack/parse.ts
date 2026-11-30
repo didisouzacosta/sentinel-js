@@ -27,10 +27,20 @@ export function anonymizeHome(path: string): string {
 	return path.replace(/\\/g, '/').replace(HOME_PREFIX, '~');
 }
 
+/**
+ * A module loaded from a URL is a dependency: Deno's remote imports
+ * (`https://jsr.io/@std/…`, `https://deno.land/x/…`). The runtimes this SDK
+ * covers never load the app itself from a URL.
+ */
+const REMOTE_MODULE = /^https?:\/\//i;
+
 /** A frame is the app's own code unless it comes from a dependency or the runtime. */
 export function isInApp(path: string | undefined): boolean {
 	if (!path) return false;
 	if (path.includes('/node_modules/') || path.includes('\\node_modules\\')) return false;
+	// Deno's global npm cache (`…/deno/npm/registry.npmjs.org/pkg/1.0.0/…`), used without a node_modules folder.
+	if (path.replace(/\\/g, '/').includes('/deno/npm/')) return false;
+	if (REMOTE_MODULE.test(path)) return false;
 	if (RUNTIME_SCHEME.test(path)) return false;
 	return !NOT_IN_APP_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
