@@ -2,7 +2,16 @@
 
 Our own JavaScript SDK for sending errors from server applications (Node, Deno and Cloudflare Workers) to [Sentinel](https://github.com/didisouzacosta/sentinel-lab). It has no dependency on any `@sentry/*` package, or on any other library. It is the server-side counterpart of [SentinelKit](https://github.com/didisouzacosta/sentinel-ios), the iOS SDK.
 
-> **Status: phase 3 (Deno).** Node, Deno, Cloudflare Workers and Hono work end to end against Sentinel. Nothing is published yet (phase 4); install it from GitHub. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](docs/plano-sdk-js.md).
+> **Status: 0.1.0.** Node, Deno, Cloudflare Workers and Hono work end to end against Sentinel. Bun should work through the Node entry but is not tested. Before 1.0, a minor version may change the API. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](docs/plano-sdk-js.md).
+
+## Install
+
+```bash
+npm install @didisouzacosta/sentinel     # Node, Bun, Cloudflare Workers
+deno add jsr:@didisouzacosta/sentinel    # Deno (or npm:@didisouzacosta/sentinel)
+```
+
+No dependencies. Each runtime has its own entry: `/node`, `/deno`, `/cloudflare` and `/hono`. Sentinel shows the DSN under Project settings → Client keys.
 
 ## Node (22+)
 
@@ -132,6 +141,13 @@ npm run test:deno     # runtime suite in Deno (needs Deno 2)
 npm run typecheck
 npm run lint          # Biome
 npm run build         # dist/ (ESM + .d.ts)
+npm run check:package # AC6: packs the tarball and imports every entry in Node and Deno
 ```
+
+**Releasing** (the owner, with their own npm and JSR accounts):
+
+1. Move the `[Unreleased]` notes in `CHANGELOG.md` under the new version, and set the same version in `package.json`, `jsr.json` and `src/version.ts` (a test checks they match).
+2. Merge, then tag the merge commit with the bare version (`0.1.0`, no `v`).
+3. `npm publish` (runs lint, typecheck and tests first) and `deno publish`.
 
 Agent rules come from the shared base in `.ai/shared` (git submodule; clone with `--recurse-submodules`). The project's guide is in `.ai/PROJECT_GUIDE.md`.

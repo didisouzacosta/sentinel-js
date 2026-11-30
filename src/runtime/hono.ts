@@ -34,6 +34,9 @@ export interface HonoMiddlewareOptions {
 	requestIdHeader?: string;
 }
 
+/** The middleware's shape: what `app.use` receives. */
+export type SentinelMiddleware = (c: HonoContextLike, next: () => Promise<void>) => Promise<void>;
+
 /** Hono's `HTTPException` with a status below 500 is control flow (404, 401…), not a bug. */
 function isClientHttpException(error: unknown): boolean {
 	if (typeof error !== 'object' || error === null || !('getResponse' in error)) return false;
@@ -58,9 +61,9 @@ function read<T>(get: () => T): T | undefined {
  *
  *   app.use('*', sentinel());
  */
-export function sentinel(options: HonoMiddlewareOptions = {}) {
+export function sentinel(options: HonoMiddlewareOptions = {}): SentinelMiddleware {
 	const header = options.requestIdHeader ?? 'x-request-id';
-	return async (c: HonoContextLike, next: () => Promise<void>): Promise<void> => {
+	return async (c, next) => {
 		// Hono turns Error throws into `c.error`; anything else (a thrown string, an
 		// `onError` that throws) makes `next()` reject: capture it too, then rethrow.
 		let rejected: { error: unknown } | undefined;

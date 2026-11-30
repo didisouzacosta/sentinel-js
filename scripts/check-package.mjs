@@ -1,0 +1,79 @@
+// AC6: packs the npm tarball, installs it in a clean folder and imports each
+// entry in its runtime. Run with `npm run check:package` (needs Node and Deno).
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const root = new URL('..', import.meta.url).pathname;
+const work = mkdtempSync(join(tmpdir(), 'sentinel-package-'));
+const run = (command, args, cwd = work) =>
+	execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+
+try {
+	const [packed] = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', work], root));
+	const files = packed.files.map((file) => file.path);
+	const fail = (message) => {
+		throw new Error(`check:package: ${message}`);
+	};
+	for (const required of [
+		'LICENSE',
+		'README.md',
+		'CHANGELOG.md',
+		'package.json',
+		'dist/index.js',
+	]) {
+		if (!files.includes(required)) fail(`${required} missing from the tarball`);
+	}
+	const unexpected = files.filter(
+		(file) => !/^(dist\/.*\.(js|d\.ts)|LICENSE|README\.md|CHANGELOG\.md|package\.json)$/.test(file),
+	);
+	if (unexpected.length) fail(`unexpected files in the tarball: ${unexpected.join(', ')}`);
+
+	writeFileSync(
+		join(work, 'package.json'),
+		JSON.stringify({ name: 'check', private: true, type: 'module' }),
+	);
+	run('npm', [
+		'install',
+		'--no-audit',
+		'--no-fund',
+		'--ignore-scripts',
+		join(work, packed.filename),
+	]);
+	const installed = JSON.parse(
+		readFileSync(join(work, 'node_modules/@didisouzacosta/sentinel/package.json'), 'utf8'),
+	);
+	for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
+		if (installed[field] && Object.keys(installed[field]).length) fail(`the package has ${field}`);
+	}
+
+	// Node: the Node, Workers (web APIs only) and Hono entries, and the root.
+	writeFileSync(
+		join(work, 'node.mjs'),
+		`import * as root from '@didisouzacosta/sentinel';
+import { Sentinel as NodeSentinel } from '@didisouzacosta/sentinel/node';
+import { withSentinel } from '@didisouzacosta/sentinel/cloudflare';
+import { sentinel } from '@didisouzacosta/sentinel/hono';
+if (root.SDK_VERSION !== ${JSON.stringify(installed.version)}) throw new Error('SDK_VERSION');
+if (typeof NodeSentinel.start !== 'function' || typeof withSentinel !== 'function' || typeof sentinel !== 'function') throw new Error('exports');
+console.log('node ok');
+`,
+	);
+	process.stdout.write(run('node', ['node.mjs']));
+
+	// Deno: the Deno entry from the same installed package, with no permission at all.
+	writeFileSync(
+		join(work, 'deno.mjs'),
+		`import { Sentinel } from '@didisouzacosta/sentinel/deno';
+if (typeof Sentinel.start !== 'function') throw new Error('exports');
+console.log('deno ok');
+`,
+	);
+	process.stdout.write(
+		run('deno', ['run', '--no-prompt', '--node-modules-dir=manual', 'deno.mjs']),
+	);
+	console.log(`check:package ok (${packed.filename}, ${files.length} files, ${packed.size} bytes)`);
+} finally {
+	rmSync(work, { recursive: true, force: true });
+}
