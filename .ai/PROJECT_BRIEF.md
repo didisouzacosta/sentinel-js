@@ -3,7 +3,7 @@
 ## Identidade do produto
 
 - Nome: Sentinel JS (pacote `@didisouzacosta/sentinel`).
-- Plataforma: servidor JavaScript (Node 20+, Deno 2+ e Cloudflare Workers, com middleware para
+- Plataforma: servidor JavaScript (Node 22+, Deno 2+ e Cloudflare Workers, com middleware para
   Hono).
 - Problema que resolve: os apps de servidor do dono ou não reportam erros, ou usam um reporter
   caseiro (Tem Horário), ou dependem do SDK do Sentry (Kaneo, desligado no Workers por um stub).
@@ -79,6 +79,6 @@
 
 - Pendência: a fase 1 (núcleo e Node) é a próxima. Kaneo SMS-11 (JS1).
 - Decisão: as decisões D1–D25 estão no plano; as convenções de build estão no guia.
-- Risco: o Node 20 saiu de suporte em 30/04/2026. A D10 fixou Node 20+, e cabe ao dono decidir se
-  sobe o mínimo para 22.
+- Decisão (30/11/2026): o mínimo passou de Node 20 para Node 22, porque o 20 saiu de suporte em
+  30/04/2026 (D10).
 - Próximo passo: fase 1, com processo nível 2 em `envelope/`, `transport/` e `runtime/`.

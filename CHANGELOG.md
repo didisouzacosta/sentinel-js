@@ -8,3 +8,4 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 
 - Plan for the SDK (`docs/plano-sdk-js.md`).
 - Repository skeleton: ESM package with no runtime dependencies, TypeScript, Biome, Vitest, runtime smoke tests for Node, Deno and workerd, and CI for all three.
+- Node 22 is the minimum (`engines`); Node 20 is out of support since April 2026.

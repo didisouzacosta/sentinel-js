@@ -10,7 +10,7 @@
 		"url": "git+https://github.com/didisouzacosta/sentinel-js.git"
 	},
 	"engines": {
-		"node": ">=20"
+		"node": ">=22"
 	},
 	"files": [
 		"dist"
