@@ -35,11 +35,14 @@ escopo explícito.
     workerd e no `dist/` do npm.
 - Dependências permitidas:
   - nenhuma de runtime (D11);
-  - de desenvolvimento só Biome, TypeScript, Vitest, `@cloudflare/vitest-plugin` e `@types/node`
-    (só tipos, para `src/runtime/node.ts` e os testes; adicionado na fase 1, pendente do ok do
-    dono);
+  - de desenvolvimento só Biome, TypeScript, Vitest, `@cloudflare/vitest-plugin`, `@types/node`,
+    `@cloudflare/workers-types` (só tipos) e `hono` (só para testar o middleware de verdade). Os três
+    últimos entraram nas fases 1 e 2, cobertos pela autorização do dono de 30/11/2026 para seguir o
+    plano inteiro;
   - qualquer nova dependência precisa da aprovação do dono;
-  - o Hono entra como peer dependency opcional na fase 2 (D19).
+  - o Hono não é dependência nem peer dependency: o middleware usa um tipo estrutural
+    (`HonoContextLike`) que todo `Context` do Hono 4 satisfaz (mudança em relação à D19, mais simples
+    e com zero dependências mesmo para quem usa Hono).
 - APIs: só APIs da web nas pastas comuns (`fetch`, `crypto.randomUUID`, `TextEncoder`,
   `AbortSignal.timeout`). O `tsconfig.json` cobre só `src/` (sem `src/runtime/node.ts`), com `lib`
   ES2023 + DOM e `types: []`, para que um `process` ou `Deno` fora de `src/runtime/` não compile.
@@ -151,7 +154,11 @@ usa começa.
   dentro do workerd, com `@cloudflare/vitest-plugin`, sem `nodejs_compat`.
 - Deno: `npm run test:deno` (`deno test --no-npm test/runtime/deno.test.ts`) e
   `deno check test/runtime/deno.test.ts`.
-- Tipos: `npm run typecheck`.
+- Tipos: `npm run typecheck`, que roda três projetos:
+  - `tsconfig.json`: o código comum, sem tipos de runtime;
+  - `tsconfig.node.json`: a entrada Node e os testes;
+  - `tsconfig.workers.json`: as entradas Cloudflare e Hono, `examples/worker` e o teste de tipos
+    `test/types/worker-handler.ts`, com os tipos reais do Workers.
 - Build: `npm run build`, que gera `dist/` com `.js`, `.d.ts` e source maps.
 - Lint: `npm run lint`.
 - CI: `.github/workflows/ci.yml` roda lint e typecheck, Node 22 e 24, Deno 2 e workerd a cada push

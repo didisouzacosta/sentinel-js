@@ -1,0 +1,21 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"lib": ["ES2023"],
+		"types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
+	},
+	"include": [
+		"src/core",
+		"src/envelope",
+		"src/model",
+		"src/stack",
+		"src/transport",
+		"src/version.ts",
+		"src/index.ts",
+		"src/runtime/cloudflare.ts",
+		"src/runtime/hono.ts",
+		"examples/worker",
+		"test/types"
+	],
+	"exclude": []
+}

@@ -1,8 +1,17 @@
-import type { SendResult } from './transport.ts';
+import { REQUEST_TIMEOUT_MS, type SendResult } from './transport.ts';
 
 export const INITIAL_BACKOFF_MS = 30_000;
 export const MAX_BACKOFF_MS = 60 * 60_000;
 export const DEFAULT_MAX_QUEUE = 30;
+/**
+ * A send still unsettled after this long is given up and its item put back
+ * (R7). On Workers, a fetch left pending when its request's `waitUntil` ends
+ * never settles, and neither does its own timeout, so without this the queue
+ * would stall for the rest of the isolate's life. Checked on every enqueue and
+ * flush, not with a timer: timers die with the request too. The server
+ * deduplicates by `event_id`, so a send that did arrive is harmless to repeat.
+ */
+export const STALE_SEND_MS = REQUEST_TIMEOUT_MS + 5_000;
 
 /** Time and timers, injectable so tests never wait in real time. */
 export interface Clock {
@@ -46,11 +55,15 @@ export class DeliveryQueue<T> {
 	#inFlight: T | null = null;
 	#generation = 0;
 	#sending: Promise<void> | null = null;
+	/** Identifies the current drain loop; an abandoned loop sees a newer value and stops touching state. */
+	#drainToken = 0;
+	#sendingSince = 0;
 	#rateLimitedUntil = 0;
 	#backoffUntil = 0;
 	#backoffMs = 0;
 	#timer: unknown = null;
-	#idle: Array<() => void> = [];
+	/** Flush waiters. `stopWhenBlocked`: settle with `false` as soon as the queue can only wait (Workers). */
+	#waiters: Array<{ settle: (value: boolean) => void; stopWhenBlocked: boolean }> = [];
 
 	constructor(options: DeliveryQueueOptions<T>) {
 		this.#send = options.send;
@@ -81,25 +94,40 @@ export class DeliveryQueue<T> {
 
 	/**
 	 * Resolves `true` once the queue is empty, `false` if `timeoutMs` passes
-	 * first. A flush tries right away even during a network backoff (the
-	 * caller is about to stop), but never before a rate limit ends.
+	 * first.
+	 *
+	 * `retryNow` (default): tries right away even during a network backoff,
+	 * because the caller is about to stop; never before a rate limit ends.
+	 * `retryNow: false` (Workers, at the end of each request): sends only what
+	 * may be sent now, and settles `false` as soon as the queue can only wait.
+	 * So an outage is not retried once per incoming request, and `waitUntil`
+	 * is not held for nothing.
 	 */
-	flush(timeoutMs: number): Promise<boolean> {
+	flush(timeoutMs: number, retryNow = true): Promise<boolean> {
+		this.#recoverStale();
 		if (this.#items.length === 0 && this.#sending === null) return Promise.resolve(true);
+		if (!retryNow && this.#sending === null && this.#blockedFor(false) > 0)
+			return Promise.resolve(false);
 		return new Promise<boolean>((resolve) => {
 			let settled = false;
-			const done = (value: boolean) => {
-				if (settled) return;
-				settled = true;
-				this.#clock.clearTimeout(timer);
-				this.#idle = this.#idle.filter((waiter) => waiter !== onIdle);
-				resolve(value);
+			const waiter = {
+				stopWhenBlocked: !retryNow,
+				settle: (value: boolean) => {
+					if (settled) return;
+					settled = true;
+					this.#clock.clearTimeout(timer);
+					this.#waiters = this.#waiters.filter((other) => other !== waiter);
+					resolve(value);
+				},
 			};
-			const onIdle = () => done(true);
 			// Not a background timer: a flush must settle by its deadline even if nothing else is pending.
-			const timer = this.#clock.setTimeout(() => done(false), Math.max(0, timeoutMs), false);
-			this.#idle.push(onIdle);
-			this.#pump(true);
+			const timer = this.#clock.setTimeout(
+				() => waiter.settle(false),
+				Math.max(0, timeoutMs),
+				false,
+			);
+			this.#waiters.push(waiter);
+			this.#pump(retryNow);
 		});
 	}
 
@@ -133,23 +161,43 @@ export class DeliveryQueue<T> {
 	}
 
 	#notifyIdle(): void {
-		if (this.#items.length > 0 || this.#sending !== null) return;
-		const waiters = this.#idle;
-		this.#idle = [];
-		for (const waiter of waiters) waiter();
+		if (this.#sending !== null) return;
+		if (this.#items.length === 0) {
+			for (const waiter of [...this.#waiters]) waiter.settle(true);
+			return;
+		}
+		if (this.#blockedFor(false) > 0) {
+			for (const waiter of this.#waiters.filter((w) => w.stopWhenBlocked)) waiter.settle(false);
+		}
+	}
+
+	/** Gives up a send stuck past `STALE_SEND_MS`: its item goes back in front, its loop is ignored from now on. */
+	#recoverStale(): void {
+		if (this.#sending === null || this.#clock.now() - this.#sendingSince <= STALE_SEND_MS) return;
+		this.#drainToken++;
+		if (this.#inFlight !== null) {
+			this.#items.unshift(this.#inFlight);
+			this.#inFlight = null;
+			this.#trim();
+		}
+		this.#sending = null;
 	}
 
 	#pump(ignoreBackoff: boolean): void {
+		this.#recoverStale();
 		if (this.#sending !== null || this.#items.length === 0) {
 			this.#notifyIdle();
 			return;
 		}
 		const wait = this.#blockedFor(ignoreBackoff);
 		if (wait > 0) {
-			this.#schedule(wait);
+			this.#schedule(this.#blockedFor(false) || wait);
+			this.#notifyIdle();
 			return;
 		}
-		this.#sending = this.#drain(ignoreBackoff).finally(() => {
+		const token = this.#drainToken;
+		this.#sending = this.#drain(ignoreBackoff, token).finally(() => {
+			if (token !== this.#drainToken) return; // abandoned as stale: a newer loop owns the state
 			this.#sending = null;
 			if (this.#items.length > 0) {
 				const next = this.#blockedFor(false);
@@ -160,22 +208,23 @@ export class DeliveryQueue<T> {
 		});
 	}
 
-	async #drain(ignoreBackoff: boolean): Promise<void> {
+	async #drain(ignoreBackoff: boolean, token: number): Promise<void> {
 		let first = true;
-		while (this.#items.length > 0) {
+		while (this.#items.length > 0 && token === this.#drainToken) {
 			if (this.#blockedFor(first && ignoreBackoff) > 0) return;
 			first = false;
 			const item = this.#items.shift() as T;
 			const generation = this.#generation;
 			this.#inFlight = item;
+			this.#sendingSince = this.#clock.now();
 			let result: SendResult;
 			try {
 				result = await this.#send(item);
 			} catch {
 				result = { kind: 'retryLater' };
-			} finally {
-				this.#inFlight = null;
 			}
+			if (token !== this.#drainToken) return; // given up as stale; the item was already put back
+			this.#inFlight = null;
 			const requeue = () => {
 				if (generation !== this.#generation) return; // cleared while it was being sent
 				this.#items.unshift(item);

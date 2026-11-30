@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isInApp, MAX_FRAMES, parseStack } from '../../src/stack/parse.ts';
+import { anonymizeHome, isInApp, MAX_FRAMES, parseStack } from '../../src/stack/parse.ts';
 
 // Real traces (paths shortened): Node 26 and Deno 2.9 print the same V8 format.
 const NODE_ASYNC = `PaymentError: Card declined
@@ -138,6 +138,25 @@ describe('parseStack', () => {
 		expect(parseStack('Error: line one\nline two\n    at f (/a.js:1:1)')).toHaveLength(1);
 		expect(parseStack(undefined)).toEqual([]);
 		expect(parseStack('')).toEqual([]);
+	});
+});
+
+describe('anonymizeHome', () => {
+	it.each([
+		['/Users/alice/dev/app/src/a.ts', '~/dev/app/src/a.ts'],
+		['/home/bob/app/index.js', '~/app/index.js'],
+		['/root/app.js', '~/app.js'],
+		['/var/home/dave/app/a.ts', '~/app/a.ts'],
+		['/export/home/erin/a.ts', '~/a.ts'],
+		['/mnt/c/Users/frank/app/a.ts', '~/app/a.ts'],
+		['/System/Volumes/Data/Users/gina/a.ts', '~/a.ts'],
+		['C:\\Users\\carol\\app\\a.js', '~/app/a.js'],
+		['C:/Users/carol/app/a.js', '~/app/a.js'],
+		['index.js', 'index.js'],
+		['/srv/app/a.js', '/srv/app/a.js'],
+		['/Usersx/a.js', '/Usersx/a.js'],
+	])('%s → %s', (path, expected) => {
+		expect(anonymizeHome(path)).toBe(expected);
 	});
 });
 

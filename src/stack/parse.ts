@@ -8,6 +8,19 @@ export type FilenameNormalizer = (path: string) => string;
 
 const NOT_IN_APP_PREFIXES = ['node:', 'internal/', 'ext:', 'deno:', 'native', '<anonymous>'];
 
+const HOME_PREFIX =
+	/^(?:\/System\/Volumes\/Data)?(?:\/Users\/[^/]+|\/(?:var\/|export\/)?home\/[^/]+|\/root|\/mnt\/[a-z]\/Users\/[^/]+|[A-Za-z]:\/Users\/[^/]+)(?=\/|$)/;
+
+/**
+ * For runtimes that cannot ask for the home directory (Workers, Deno without
+ * `--allow-env`): backslashes become `/`, and a path under a usual home
+ * directory (`/Users/x`, `/home/x`, `/var/home/x`, `/export/home/x`, `/root`,
+ * `C:/Users/x`, WSL `/mnt/c/Users/x`) starts with `~`.
+ */
+export function anonymizeHome(path: string): string {
+	return path.replace(/\\/g, '/').replace(HOME_PREFIX, '~');
+}
+
 /** A frame is the app's own code unless it comes from a dependency or the runtime. */
 export function isInApp(path: string | undefined): boolean {
 	if (!path) return false;

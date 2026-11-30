@@ -22,3 +22,11 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
   - hooks for `uncaughtException`, unhandled rejections, `beforeExit` and `SIGTERM`;
   - file paths relative to the working directory.
 - Contract fixture `test/fixtures/handled-error.envelope`, also checked by the Sentinel server.
+- `@didisouzacosta/sentinel/cloudflare`:
+  - `withSentinel(options | (env) => options, handler)` wraps `fetch`, `scheduled` and `queue`, captures and rethrows, and sends through `ctx.waitUntil`;
+  - works without `nodejs_compat`.
+- `@didisouzacosta/sentinel/hono`: the `sentinel()` middleware.
+  - It captures `c.error` with `route`, `method` and `request_id` tags and the request.
+  - It skips `HTTPException` below 500.
+  - It does not depend on Hono.
+- `flush(timeoutMs, { retryNow: false })`: sends only what may be sent now and settles as soon as the queue can only wait (used after each Worker request).

@@ -6,7 +6,8 @@ import { parseRetryAfter } from './retry-after.ts';
 export const DEFAULT_RATE_LIMIT_MS = 60_000;
 /** A 429 never retries sooner than this, even with `Retry-After: 0` or a date in the past. */
 export const MIN_RATE_LIMIT_MS = 1_000;
-const REQUEST_TIMEOUT_MS = 10_000;
+/** A send that takes longer is aborted (and retried later). */
+export const REQUEST_TIMEOUT_MS = 10_000;
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 

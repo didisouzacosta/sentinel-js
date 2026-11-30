@@ -52,8 +52,14 @@ export interface SentinelApi {
 	 * to `capture` instead.
 	 */
 	withScope<T>(callback: (scope: Scope) => T): T;
-	/** Waits until queued events are sent (`true`) or `timeoutMs` passes (`false`). */
-	flush(timeoutMs?: number): Promise<boolean>;
+	/**
+	 * Waits until queued events are sent (`true`) or `timeoutMs` passes
+	 * (`false`). By default it retries a failed send right away (the caller is
+	 * about to stop). `{ retryNow: false }` only sends what may be sent now
+	 * and returns `false` as soon as the queue can only wait (Workers, after
+	 * each request).
+	 */
+	flush(timeoutMs?: number, options?: { retryNow?: boolean }): Promise<boolean>;
 	/** Flushes, then turns the SDK off and removes its runtime hooks. */
 	close(timeoutMs?: number): Promise<boolean>;
 	isEnabled(): boolean;
@@ -64,6 +70,32 @@ export interface SentinelInternals {
 	clock?: Clock;
 	newEventId?: () => string;
 	fetch?: FetchLike;
+}
+
+/**
+ * Started instances, oldest first, shared by every entry of this package:
+ * `/hono` captures with whichever of `/node`, `/cloudflare` or `/deno` the
+ * app started (the most recent one still running).
+ */
+const started: SentinelApi[] = [];
+
+export function activeSentinel(): SentinelApi | null {
+	return started.at(-1) ?? null;
+}
+
+/**
+ * Errors already captured by a runtime layer (the Hono middleware), so an
+ * outer layer (`withSentinel`) that sees the same rethrown object skips it.
+ * Primitive throws cannot be tracked and may be captured by both.
+ */
+const captured = new WeakSet<object>();
+
+export function markCaptured(error: unknown): void {
+	if (typeof error === 'object' && error !== null) captured.add(error);
+}
+
+export function wasCaptured(error: unknown): boolean {
+	return typeof error === 'object' && error !== null && captured.has(error);
 }
 
 function defaultEventId(): string {
@@ -124,6 +156,7 @@ export function createSentinel(
 					newEventId: internals.newEventId ?? defaultEventId,
 					warn,
 				});
+				started.push(api);
 				if (adapter.install && options.captureUnhandled !== false) {
 					uninstall = adapter.install({
 						captureUnhandled: (thrown, mechanismType, level = 'fatal') =>
@@ -182,9 +215,9 @@ export function createSentinel(
 			}
 		},
 
-		async flush(timeoutMs = DEFAULT_FLUSH_MS) {
+		async flush(timeoutMs = DEFAULT_FLUSH_MS, options) {
 			try {
-				return client ? await client.flush(timeoutMs) : true;
+				return client ? await client.flush(timeoutMs, options?.retryNow ?? true) : true;
 			} catch {
 				return false;
 			}
@@ -197,6 +230,8 @@ export function createSentinel(
 				uninstall = null;
 				client?.close();
 				client = null;
+				const index = started.indexOf(api);
+				if (index !== -1) started.splice(index, 1);
 				scope = new Scope(() => clock.now());
 			});
 			return flushed;
