@@ -2,7 +2,7 @@
 
 Our own JavaScript SDK for sending errors from server applications (Node, Deno and Cloudflare Workers) to [Sentinel](https://github.com/didisouzacosta/sentinel-lab). It has no dependency on any `@sentry/*` package, or on any other library. It is the server-side counterpart of [SentinelKit](https://github.com/didisouzacosta/sentinel-ios), the iOS SDK.
 
-> **Status: phase 1 (core and Node).** The Node entry works end to end against Sentinel. Cloudflare Workers, Hono and Deno come in phases 2 and 3. Nothing is published yet (phase 4); install it from GitHub. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](docs/plano-sdk-js.md).
+> **Status: phase 2 (Cloudflare Workers and Hono).** Node, Cloudflare Workers and Hono work end to end against Sentinel. Deno comes in phase 3. Nothing is published yet (phase 4); install it from GitHub. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](docs/plano-sdk-js.md).
 
 ## Node (22+)
 
@@ -47,6 +47,51 @@ await Sentinel.flush(2000); // optional: wait for delivery
 - **Per-request context:** pass `{ tags, user, request, contexts, fingerprint, level }` as the second argument of `capture`. The shared scope (`setTag`, `setUser`) is for things that hold for the whole process.
 - **`capture` never throws.** It returns the event id, or `''` when the SDK is off, `beforeSend` dropped the event, or it could not be encoded (a `toJSON` that throws). Cycles and BigInts in contexts are encoded as `"[Circular]"` and text.
 - **`capture({ message, level })` sends a message.** A plain object whose only keys are `message` (a string) and `level` is read as a message, not as an error: a JSON API error like `{ message: 'Not found' }` passed to `capture` becomes a message event. Wrap it in an `Error` to capture it as an error. Errors the runtime catches by itself are always captured as errors.
+
+## Cloudflare Workers
+
+```ts
+import { Sentinel, withSentinel } from '@didisouzacosta/sentinel/cloudflare';
+
+export default withSentinel(
+  (env: Env) => ({ dsn: env.SENTINEL_DSN, release: env.RELEASE }),
+  {
+    async fetch(request, env, ctx) {
+      try {
+        return await handle(request, env);
+      } catch (error) {
+        Sentinel.capture(error, { request, tags: { area: 'checkout' } });
+        return new Response('error', { status: 500 });
+      }
+    },
+  },
+);
+```
+
+- **`withSentinel`:**
+  - starts the SDK from `env` on the first request;
+  - wraps `fetch`, `scheduled` and `queue`;
+  - captures what they throw, then throws it again, so your Worker's response does not change;
+  - sends each request's events through `ctx.waitUntil` (for up to 10 s).
+- **No `nodejs_compat` needed.** The SDK uses only web APIs.
+- **Concurrency:** Workers run many requests in the same isolate, so pass per-request data in `capture`'s second argument (`request`, `tags`, `user`) rather than with `setTag`/`setUser`. A `Request` can be passed as is.
+- **During an outage,** each request only sends what may be sent now; a failed event is retried when its backoff ends, not on every request.
+- **Stack frames** point into your bundle (`index.js:120`) until server-side source maps exist.
+
+## Hono
+
+```ts
+import { Hono } from 'hono';
+import { sentinel } from '@didisouzacosta/sentinel/hono';
+
+const app = new Hono();
+app.use('*', sentinel());
+```
+
+- **Why a middleware:** Hono catches handler errors itself (`app.onError`), so they never reach `withSentinel`. The middleware captures them after `next()`, with `route`, `method` and `request_id` tags (from `X-Request-Id`, or Hono's `requestId()` middleware) and the request, without changing the response.
+- **Not captured:** `HTTPException` with a status below 500 (404, 401…).
+- **Which `Sentinel` it uses:** whichever the app started, whether from `/node`, `/cloudflare` or `/deno`. On Workers without `withSentinel`, let it start the SDK from the bindings with `sentinel({ start: (env) => ({ dsn: env.SENTINEL_DSN }) })`.
+- **No dependency on Hono.** The middleware relies only on the shape of Hono 4's `Context`.
 
 Until phase 4 publishes the package, install it from GitHub: `npm install github:didisouzacosta/sentinel-js`. npm runs the `prepare` script, which builds `dist/`.
 

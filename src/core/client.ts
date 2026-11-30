@@ -75,8 +75,8 @@ export class Client {
 		return this.#dispatch(event);
 	}
 
-	flush(timeoutMs: number): Promise<boolean> {
-		return this.#queue.flush(timeoutMs);
+	flush(timeoutMs: number, retryNow = true): Promise<boolean> {
+		return this.#queue.flush(timeoutMs, retryNow);
 	}
 
 	close(): void {

@@ -50,7 +50,8 @@ export class DeliveryQueue<T> {
 	#backoffUntil = 0;
 	#backoffMs = 0;
 	#timer: unknown = null;
-	#idle: Array<() => void> = [];
+	/** Flush waiters. `stopWhenBlocked`: settle with `false` as soon as the queue can only wait (Workers). */
+	#waiters: Array<{ settle: (value: boolean) => void; stopWhenBlocked: boolean }> = [];
 
 	constructor(options: DeliveryQueueOptions<T>) {
 		this.#send = options.send;
@@ -81,25 +82,39 @@ export class DeliveryQueue<T> {
 
 	/**
 	 * Resolves `true` once the queue is empty, `false` if `timeoutMs` passes
-	 * first. A flush tries right away even during a network backoff (the
-	 * caller is about to stop), but never before a rate limit ends.
+	 * first.
+	 *
+	 * `retryNow` (default): tries right away even during a network backoff,
+	 * because the caller is about to stop; never before a rate limit ends.
+	 * `retryNow: false` (Workers, at the end of each request): sends only what
+	 * may be sent now, and settles `false` as soon as the queue can only wait.
+	 * So an outage is not retried once per incoming request, and `waitUntil`
+	 * is not held for nothing.
 	 */
-	flush(timeoutMs: number): Promise<boolean> {
+	flush(timeoutMs: number, retryNow = true): Promise<boolean> {
 		if (this.#items.length === 0 && this.#sending === null) return Promise.resolve(true);
+		if (!retryNow && this.#sending === null && this.#blockedFor(false) > 0)
+			return Promise.resolve(false);
 		return new Promise<boolean>((resolve) => {
 			let settled = false;
-			const done = (value: boolean) => {
-				if (settled) return;
-				settled = true;
-				this.#clock.clearTimeout(timer);
-				this.#idle = this.#idle.filter((waiter) => waiter !== onIdle);
-				resolve(value);
+			const waiter = {
+				stopWhenBlocked: !retryNow,
+				settle: (value: boolean) => {
+					if (settled) return;
+					settled = true;
+					this.#clock.clearTimeout(timer);
+					this.#waiters = this.#waiters.filter((other) => other !== waiter);
+					resolve(value);
+				},
 			};
-			const onIdle = () => done(true);
 			// Not a background timer: a flush must settle by its deadline even if nothing else is pending.
-			const timer = this.#clock.setTimeout(() => done(false), Math.max(0, timeoutMs), false);
-			this.#idle.push(onIdle);
-			this.#pump(true);
+			const timer = this.#clock.setTimeout(
+				() => waiter.settle(false),
+				Math.max(0, timeoutMs),
+				false,
+			);
+			this.#waiters.push(waiter);
+			this.#pump(retryNow);
 		});
 	}
 
@@ -133,10 +148,14 @@ export class DeliveryQueue<T> {
 	}
 
 	#notifyIdle(): void {
-		if (this.#items.length > 0 || this.#sending !== null) return;
-		const waiters = this.#idle;
-		this.#idle = [];
-		for (const waiter of waiters) waiter();
+		if (this.#sending !== null) return;
+		if (this.#items.length === 0) {
+			for (const waiter of [...this.#waiters]) waiter.settle(true);
+			return;
+		}
+		if (this.#blockedFor(false) > 0) {
+			for (const waiter of this.#waiters.filter((w) => w.stopWhenBlocked)) waiter.settle(false);
+		}
 	}
 
 	#pump(ignoreBackoff: boolean): void {
@@ -146,7 +165,8 @@ export class DeliveryQueue<T> {
 		}
 		const wait = this.#blockedFor(ignoreBackoff);
 		if (wait > 0) {
-			this.#schedule(wait);
+			this.#schedule(this.#blockedFor(false) || wait);
+			this.#notifyIdle();
 			return;
 		}
 		this.#sending = this.#drain(ignoreBackoff).finally(() => {

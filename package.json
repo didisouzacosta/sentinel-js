@@ -23,6 +23,14 @@
 		"./node": {
 			"types": "./dist/runtime/node.d.ts",
 			"default": "./dist/runtime/node.js"
+		},
+		"./cloudflare": {
+			"types": "./dist/runtime/cloudflare.d.ts",
+			"default": "./dist/runtime/cloudflare.js"
+		},
+		"./hono": {
+			"types": "./dist/runtime/hono.d.ts",
+			"default": "./dist/runtime/hono.js"
 		}
 	},
 	"scripts": {
@@ -38,8 +46,9 @@
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.9",
 		"@cloudflare/vitest-plugin": "^1.10.1",
+		"@types/node": "^22.20.7",
+		"hono": "^4.13.23",
 		"typescript": "^7.0.2",
-		"vitest": "^5.1.2",
-		"@types/node": "^22.20.7"
+		"vitest": "^5.1.2"
 	}
 }
