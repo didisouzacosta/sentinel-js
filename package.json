@@ -2,19 +2,35 @@
 	"name": "@didisouzacosta/sentinel",
 	"version": "0.1.0",
 	"description": "Our own JavaScript SDK for sending errors from Node, Deno and Cloudflare Workers to Sentinel. No dependencies.",
-	"license": "UNLICENSED",
-	"private": true,
-	"type": "module",
+	"keywords": [
+		"sentinel",
+		"error-tracking",
+		"errors",
+		"sentry-compatible",
+		"cloudflare-workers",
+		"deno",
+		"node",
+		"hono"
+	],
+	"license": "MIT",
+	"homepage": "https://github.com/didisouzacosta/sentinel-js#readme",
+	"bugs": {
+		"url": "https://github.com/didisouzacosta/sentinel-js/issues"
+	},
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/didisouzacosta/sentinel-js.git"
 	},
+	"type": "module",
 	"engines": {
 		"node": ">=22"
 	},
+	"sideEffects": false,
 	"files": [
-		"dist"
+		"dist",
+		"CHANGELOG.md"
 	],
+	"types": "./dist/index.d.ts",
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
@@ -35,17 +51,40 @@
 		"./hono": {
 			"types": "./dist/runtime/hono.d.ts",
 			"default": "./dist/runtime/hono.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"typesVersions": {
+		"*": {
+			"node": [
+				"./dist/runtime/node.d.ts"
+			],
+			"deno": [
+				"./dist/runtime/deno.d.ts"
+			],
+			"cloudflare": [
+				"./dist/runtime/cloudflare.d.ts"
+			],
+			"hono": [
+				"./dist/runtime/hono.d.ts"
+			]
 		}
 	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": false
+	},
 	"scripts": {
-		"build": "tsc -p tsconfig.build.json",
+		"build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
 		"prepare": "npm run build",
 		"lint": "biome ci .",
 		"format": "biome check --write .",
 		"typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.workers.json --noEmit",
 		"test": "vitest run",
 		"test:workerd": "vitest run --config vitest.workers.config.ts",
-		"test:deno": "deno test --no-npm --allow-run --allow-net=127.0.0.1 --allow-read test/runtime/deno.test.ts"
+		"test:deno": "deno test --no-npm --allow-run --allow-net=127.0.0.1 --allow-read test/runtime/deno.test.ts",
+		"prepublishOnly": "npm run lint && npm run typecheck && npm test && npm run check:package",
+		"check:package": "node scripts/check-package.mjs"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.9",

@@ -4,6 +4,10 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-30
+
+First release, on npm and JSR, under the MIT license.
+
 ### Added
 
 - Plan for the SDK (`docs/plano-sdk-js.md`).
@@ -38,3 +42,6 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
   - in a Web Worker, an uncaught error is sent, then thrown again so it reaches the parent.
 - Frames from modules loaded from a URL (`https://jsr.io/…`, `https://deno.land/…`) and from Deno's npm cache are not marked in app.
 - `flush(timeoutMs, { retryNow: false })`: sends only what may be sent now and settles as soon as the queue can only wait (used after each Worker request).
+
+[Unreleased]: https://github.com/didisouzacosta/sentinel-js/compare/0.1.0...HEAD
+[0.1.0]: https://github.com/didisouzacosta/sentinel-js/releases/tag/0.1.0
