@@ -1,0 +1,39 @@
+{
+	"name": "@didisouzacosta/sentinel",
+	"version": "0.1.0",
+	"description": "Our own JavaScript SDK for sending errors from Node, Deno and Cloudflare Workers to Sentinel. No dependencies.",
+	"license": "UNLICENSED",
+	"private": true,
+	"type": "module",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/didisouzacosta/sentinel-js.git"
+	},
+	"engines": {
+		"node": ">=20"
+	},
+	"files": [
+		"dist"
+	],
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		}
+	},
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json",
+		"lint": "biome ci .",
+		"format": "biome check --write .",
+		"typecheck": "tsc -p tsconfig.json --noEmit",
+		"test": "vitest run",
+		"test:workerd": "vitest run --config vitest.workers.config.ts",
+		"test:deno": "deno test --no-npm test/runtime/deno.test.ts"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.9",
+		"@cloudflare/vitest-plugin": "^1.10.1",
+		"typescript": "^7.0.2",
+		"vitest": "^5.1.2"
+	}
+}

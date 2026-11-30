@@ -7,3 +7,4 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 ### Added
 
 - Plan for the SDK (`docs/plano-sdk-js.md`).
+- Repository skeleton: ESM package with no runtime dependencies, TypeScript, Biome, Vitest, runtime smoke tests for Node, Deno and workerd, and CI for all three.

@@ -1,0 +1,165 @@
+# Guia de arquitetura e desenvolvimento do Sentinel JS
+
+## Escopo e fontes de verdade
+
+Sentinel JS (`@didisouzacosta/sentinel`) é um SDK JavaScript para servidor (Node, Deno e Cloudflare
+Workers, com middleware para Hono). Ele envia erros ao Sentinel Lab sem depender de pacotes do Sentry.
+
+As fontes deste checkout são, nesta ordem:
+
+- AGENTS.md — regras de engenharia, coordenação e validação. As partes de Swift/SwiftUI não se
+  aplicam a este projeto (ver "Exceções à base compartilhada").
+- docs/plano-sdk-js.md — decisões (D1–D25), requisitos (R1–R13), critérios de aceite (AC1–AC7) e
+  fases.
+- PROJECT_BRIEF.md — produto, fluxos, estados e pendências.
+- README.md — requisitos públicos e comandos.
+- Código e configuração existentes — comportamento efetivamente conectado.
+
+Não trate um tipo, string, pacote ou serviço sem callsite de produção como uma
+feature disponível. Não faça migrações de nomes, pastas ou arquitetura sem
+escopo explícito.
+
+## Baseline efetiva
+
+- Plataforma e versão mínima:
+  - Node 20+ (`engines`);
+  - Deno 2+;
+  - Cloudflare Workers com `compatibility_date` atual e sem `nodejs_compat`.
+- Projeto: um pacote npm na raiz (`package.json`, ESM, `"private": true` até a fase 4).
+- Entradas: hoje só `.` (`src/index.ts`). As entradas `/node`, `/deno`, `/cloudflare` e `/hono`
+  chegam nas fases 1 a 3.
+- Linguagem e versão:
+  - TypeScript 7 (`tsc`), `strict`, `noUncheckedIndexedAccess` e `exactOptionalPropertyTypes`;
+  - imports relativos com extensão `.ts` (`allowImportingTsExtensions`), que o build reescreve para
+    `.js` (`rewriteRelativeImportExtensions`). Assim o mesmo código roda no Deno, no Vitest, no
+    workerd e no `dist/` do npm.
+- Dependências permitidas:
+  - nenhuma de runtime (D11);
+  - de desenvolvimento só Biome, TypeScript, Vitest e `@cloudflare/vitest-plugin`;
+  - qualquer nova dependência precisa da aprovação do dono;
+  - o Hono entra como peer dependency opcional na fase 2 (D19).
+- APIs: só APIs da web nas pastas comuns (`fetch`, `crypto.randomUUID`, `TextEncoder`,
+  `AbortSignal.timeout`). O `tsconfig.json` usa `lib` ES2023 + DOM e `types: []`, para que um
+  `process` ou `Deno` fora de `src/runtime/` não compile.
+
+## Coordenação dos subagentes
+
+Use os níveis de execução e os papéis definidos e detalhados no `AGENTS.md`,
+executados por subagentes que o agente principal cria com a ferramenta em uso:
+
+- Nível 0 (direto): o agente principal executa sem subagentes.
+- Nível 1 (padrão): subagente no papel Developer com plano curto → revisão por
+  subagente no papel Manager, somente leitura.
+- Nível 2 (completo): Manager planeja → Developer implementa e valida →
+  Manager revisa.
+
+Correções voltam ao Developer e passam por re-revisão até não restarem
+apontamentos `BLOCKING`.
+
+- Nível mínimo por área:
+  - nível 2 para `src/envelope/`, `src/transport/` e `src/runtime/` (rede, protocolo, ganchos de
+    processo e concorrência);
+  - nível 1 para o restante;
+  - nível 0 só para documentação e configuração sem mudança de comportamento.
+- Com plano aprovado pelo dono, o agente principal implementa e um Manager revisa no fim de cada
+  fase.
+
+## Arquitetura
+
+Alvo do plano (D1, `docs/plano-sdk-js.md` → "Arquitetura"). As pastas aparecem quando a fase que as
+usa começa.
+
+- Entrada e composição:
+  - `src/core/`: a fachada `Sentinel` com `Options`, `Scope` e `Client`;
+  - `src/index.ts`: reexporta o que é comum.
+- Domínio: `src/model/`, com tipos do evento (Event, Exception, StackFrame, Breadcrumb, User,
+  SdkInfo) em objetos simples e imutáveis.
+- Protocolo:
+  - `src/envelope/`: DSN e codificação do envelope;
+  - `src/stack/`: parser de stack V8 e `in_app`.
+- Infraestrutura: `src/transport/`, com transporte por `fetch`, mapeamento das respostas,
+  `Retry-After` e fila em memória com backoff.
+- Runtimes: `src/runtime/node.ts`, `deno.ts`, `cloudflare.ts` e `hono.ts`, as únicas pastas que
+  podem tocar `process`, `Deno`, `ExecutionContext` ou Hono.
+- Identidade: `src/version.ts`, com `SDK_NAME = 'sentinel.javascript'` e `SDK_VERSION` igual ao
+  `package.json`, o que é conferido por teste.
+- Testes:
+  - `test/` espelha `src/`;
+  - `test/runtime/` tem as suítes que rodam dentro de cada runtime;
+  - fixtures em `test/fixtures/` (a do contrato chega na fase 1).
+
+## Estado, concorrência e efeitos
+
+- Fonte de verdade: o escopo da fachada; cada `capture` copia o escopo. Não há estado global além
+  da instância da fachada.
+- Concorrência: tudo é assíncrono por `fetch`. `capture` retorna na hora e nunca lança exceção
+  (R13).
+- Limites: fila em memória com `maxQueue` (padrão 30) e descarte dos mais antigos. 50 breadcrumbs e
+  50 tags. No máximo 100 frames.
+- Efeitos:
+  - rede só para o endpoint do DSN;
+  - nenhum arquivo é gravado;
+  - no Workers, o envio vai pelo `ctx.waitUntil`;
+  - no Node, `beforeExit` e `SIGTERM` fazem `flush`.
+
+## Regras de implementação
+
+- Injete `fetch`, relógio e temporizadores nas fronteiras, para os testes não tocarem a rede nem
+  esperarem tempo real.
+- Preserve cancelamento e tratamento de erros: nenhuma função pública lança exceção.
+- Não adicione dependências sem aprovação explícita.
+- Mantenha segredos fora do repositório. Os testes usam DSNs falsos.
+- Preserve alterações locais não relacionadas.
+
+## Estilo e formatação
+
+- Biome (`biome.json`):
+  - tabs, 100 colunas e aspas simples;
+  - regras `recommended`;
+  - organiza os imports;
+  - não formata Markdown (`!**/*.md`), para não reescrever as tabelas dos documentos;
+  - não entra em `.ai/shared`.
+- `npm run format` corrige; `npm run lint` (`biome ci`) é o gate do CI.
+- Nomes e comentários de código em inglês; documentos do projeto em português.
+
+## Exceções à base compartilhada
+
+- O `ai-bootstrap` da base `didisouzacosta/AI` não foi executado: ele instala SwiftLint,
+  SwiftFormat, `scripts/lint-swift.sh`, skills de SwiftUI e `SWIFT_REFERENCE.md`, que não servem a
+  um projeto TypeScript. Foram adotados só o submódulo `.ai/shared`, o link `AGENTS.md`,
+  `CLAUDE.md` e estes dois documentos.
+- Por isso, `scripts/lint-swift.sh`, `.swiftlint.yml`, `.swiftformat` e as skills de Swift
+  ausentes são esperados. O gate de estilo aqui é o Biome.
+- O `ai-update` também não se aplica. Para atualizar as regras, avance o submódulo à mão:
+  `git submodule update --remote .ai/shared`.
+
+## Testes e validação
+
+- Unidade (Node): `npm test` (Vitest; exclui `test/runtime/`).
+- workerd: `npm run test:workerd`. O `vitest.workers.config.ts` roda `test/runtime/workerd.test.ts`
+  dentro do workerd, com `@cloudflare/vitest-plugin`, sem `nodejs_compat`.
+- Deno: `npm run test:deno` (`deno test --no-npm test/runtime/deno.test.ts`) e
+  `deno check test/runtime/deno.test.ts`.
+- Tipos: `npm run typecheck`.
+- Build: `npm run build`, que gera `dist/` com `.js`, `.d.ts` e source maps.
+- Lint: `npm run lint`.
+- CI: `.github/workflows/ci.yml` roda lint e typecheck, Node 20/22/24, Deno 2 e workerd a cada push
+  e PR.
+- Serviços live: a partir da fase 1, um Sentinel local (`wrangler dev` do sentinel-lab). Depois, o
+  projeto de teste em produção.
+- Validações ainda não executadas: todas as de comportamento (AC1–AC7). A fase 0 só prova que o
+  pacote carrega nos três runtimes.
+
+## Entrega
+
+- Checklist de aceitação: os critérios da fase em `docs/plano-sdk-js.md` e o CI verde.
+- Um PR por fase, com merge depois do CI verde e do ok do dono.
+- Arquivos de documentação a atualizar:
+  - README;
+  - CHANGELOG (`[Unreleased]`);
+  - a tabela "Andamento" do plano;
+  - `.ai/PROJECT_BRIEF.md`.
+- Versão e tags: SemVer e tags sem `v` (`0.1.0`), com o CHANGELOG no formato Keep a Changelog. A
+  publicação no npm e no JSR é feita pelo dono (fase 4).
+- Artefatos temporários a limpar: `dist/`, `*.tgz` e `.wrangler/`, todos no `.gitignore`.
+- Riscos conhecidos: ver "Riscos e pontos em aberto" no plano.
