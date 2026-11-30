@@ -223,7 +223,8 @@ app.use('*', sentinel());   // captura no onError, tags de rota/método/request_
 - nível 2 em `transport/`, `envelope/` e `runtime/`: Manager planeja, Developer implementa com TDD, outro Manager revisa;
 - nível 1 no restante;
 - um PR por fase;
-- o merge depende do CI verde e do ok do dono.
+- toda fase com código termina com um `/code-review` do diff do PR. Os apontamentos reais são corrigidos antes do merge, ou têm o motivo registrado no PR;
+- o merge depende do code review, do CI verde e do ok do dono.
 
 ## Riscos e pontos em aberto
 

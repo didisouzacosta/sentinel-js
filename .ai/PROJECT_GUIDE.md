@@ -153,7 +153,9 @@ usa começa.
 ## Entrega
 
 - Checklist de aceitação: os critérios da fase em `docs/plano-sdk-js.md` e o CI verde.
-- Um PR por fase, com merge depois do CI verde e do ok do dono.
+- Um PR por fase. Toda fase com código termina com um `/code-review` do diff do PR. Os apontamentos
+  reais são corrigidos, ou têm o motivo registrado no PR quando não forem corrigidos. O merge vem
+  depois do code review, do CI verde e do ok do dono (regra do dono, 30/11/2026).
 - Arquivos de documentação a atualizar:
   - README;
   - CHANGELOG (`[Unreleased]`);
