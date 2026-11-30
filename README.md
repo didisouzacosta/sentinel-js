@@ -129,8 +129,6 @@ app.use('*', sentinel());
 - **Which `Sentinel` it uses:** whichever the app started, whether from `/node`, `/cloudflare` or `/deno`. On Workers without `withSentinel`, let it start the SDK from the bindings with `sentinel({ start: (env) => ({ dsn: env.SENTINEL_DSN }) })`.
 - **No dependency on Hono.** The middleware relies only on the shape of Hono 4's `Context`.
 
-Until phase 4 publishes the package, install it from GitHub: `npm install github:didisouzacosta/sentinel-js`. npm runs the `prepare` script, which builds `dist/`.
-
 ## Development
 
 ```bash
