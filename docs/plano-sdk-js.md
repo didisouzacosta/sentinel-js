@@ -30,7 +30,7 @@ Browser, Astro no cliente e Expo/React Native ficam para planos próprios, sobre
 | D7 | Privacidade por padrão, sem trava de consentimento: sem PII, sem IP, sem corpo de requisição. Headers de autenticação e cookies são removidos no próprio SDK. |
 | D8 | Browser e Expo entram depois, em planos próprios, sobre o mesmo núcleo. |
 | D9 | Nome: `@didisouzacosta/sentinel`. |
-| D10 | Mínimos: Node 20+, Deno 2+, Cloudflare Workers com `compatibility_date` atual e sem exigir `nodejs_compat`. |
+| D10 | Mínimos: Node 22+ (era 20+; o Node 20 saiu de suporte em 30/04/2026, e o dono subiu o mínimo em 30/11/2026), Deno 2+, Cloudflare Workers com `compatibility_date` atual e sem exigir `nodejs_compat`. |
 | D11 | TypeScript, zero dependências de runtime, só ESM. Build com `tsc` para o npm; no JSR, publicado direto do código-fonte. Parser de stack V8 próprio. |
 | D12 | API com os nomes do SentinelKit: `Sentinel.start`, `Sentinel.capture`, e assim por diante. Um guia de migração mostra a troca vinda do SDK do Sentry. |
 | D13 | Fila em memória limitada, com nova tentativa, backoff e `Retry-After`, e `Sentinel.flush(timeoutMs)`. No Node, envia o que estiver pendente no `beforeExit` e no `SIGTERM`. No Workers, envia pelo `ctx.waitUntil`. |
@@ -199,7 +199,7 @@ app.use('*', sentinel());   // captura no onError, tags de rota/método/request_
 
 ## Critérios de aceite
 
-- **AC1** — Unidade: DSN, envelope, parser de stack com amostras reais de Node 20/22, Deno 2 e workerd, escopo, privacidade, transporte (com fetch e relógio dublês) e fila. Tudo verde em `npm test`.
+- **AC1** — Unidade: DSN, envelope, parser de stack com amostras reais de Node 22/24, Deno 2 e workerd, escopo, privacidade, transporte (com fetch e relógio dublês) e fila. Tudo verde em `npm test`.
 - **AC2** — Contrato: `test/fixtures/handled-error.envelope` é gerado pelo SDK e comparado byte a byte (`RECORD_FIXTURES=1` para regravar). Uma cópia idêntica no sentinel-lab (`test/sentinel-js-contract.test.ts`) é aceita pelo servidor e produz uma issue com o título, o nível, a plataforma e o culprit esperados.
 - **AC3** — Integração local: `examples/node`, `examples/deno` e `examples/worker` (rodando no workerd) enviam um erro capturado e um não tratado a um Sentinel local (`wrangler dev`), e as duas issues aparecem com stack, tags e `request` sem headers sensíveis.
 - **AC4** — Produção: um evento de cada runtime chega a um projeto de teste do Sentinel de produção.
@@ -211,7 +211,7 @@ app.use('*', sentinel());   // captura no onError, tags de rota/método/request_
 
 | Fase | Entrega | Critérios |
 |---|---|---|
-| 0 — Repositório | `package.json`, `tsconfig`, Biome, Vitest, CI (lint, typecheck e testes em Node 20 e 22, Deno 2 e workerd); `AGENTS.md` e `.ai/` | CI verde |
+| 0 — Repositório | `package.json`, `tsconfig`, Biome, Vitest, CI (lint, typecheck e testes em Node 22 e 24, Deno 2 e workerd); `AGENTS.md` e `.ai/` | CI verde |
 | 1 — Núcleo e Node | R1–R9, R13, AC1, AC2 (com o PR do teste de contrato no sentinel-lab), `examples/node` | AC1, AC2, AC3 (Node) |
 | 2 — Cloudflare, Hono e piloto | R11, R12, `examples/worker`; troca do adaptador na API do Tem Horário (PR no repositório dele) | AC3 (Worker), AC4, AC5 e a decisão de D18 |
 | 3 — Deno | R10, `examples/deno` | AC3 (Deno), AC4 (Deno) |

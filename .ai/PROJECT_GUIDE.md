@@ -22,7 +22,7 @@ escopo explícito.
 ## Baseline efetiva
 
 - Plataforma e versão mínima:
-  - Node 20+ (`engines`);
+  - Node 22+ (`engines`; o Node 20 saiu de suporte em 30/04/2026, decisão do dono em 30/11/2026);
   - Deno 2+;
   - Cloudflare Workers com `compatibility_date` atual e sem `nodejs_compat`.
 - Projeto: um pacote npm na raiz (`package.json`, ESM, `"private": true` até a fase 4).
@@ -143,7 +143,7 @@ usa começa.
 - Tipos: `npm run typecheck`.
 - Build: `npm run build`, que gera `dist/` com `.js`, `.d.ts` e source maps.
 - Lint: `npm run lint`.
-- CI: `.github/workflows/ci.yml` roda lint e typecheck, Node 20/22/24, Deno 2 e workerd a cada push
+- CI: `.github/workflows/ci.yml` roda lint e typecheck, Node 22 e 24, Deno 2 e workerd a cada push
   e PR.
 - Serviços live: a partir da fase 1, um Sentinel local (`wrangler dev` do sentinel-lab). Depois, o
   projeto de teste em produção.
