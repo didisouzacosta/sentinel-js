@@ -29,4 +29,5 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
   - It captures `c.error` with `route`, `method` and `request_id` tags and the request.
   - It skips `HTTPException` below 500.
   - It does not depend on Hono.
+- Frames from runtime module schemes (`cloudflare-internal:`, `cloudflare:`, `node:`, `ext:`, `deno:`…) are not marked in app; found in the Tem Horário pilot, where a D1 failure was titled by the runtime's own frame.
 - `flush(timeoutMs, { retryNow: false })`: sends only what may be sent now and settles as soon as the queue can only wait (used after each Worker request).
