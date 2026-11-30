@@ -73,14 +73,14 @@ export interface SentinelInternals {
 }
 
 /**
- * The instance that started last, shared by every entry of this package:
+ * Started instances, oldest first, shared by every entry of this package:
  * `/hono` captures with whichever of `/node`, `/cloudflare` or `/deno` the
- * app started.
+ * app started (the most recent one still running).
  */
-let active: SentinelApi | null = null;
+const started: SentinelApi[] = [];
 
 export function activeSentinel(): SentinelApi | null {
-	return active;
+	return started.at(-1) ?? null;
 }
 
 function defaultEventId(): string {
@@ -141,7 +141,7 @@ export function createSentinel(
 					newEventId: internals.newEventId ?? defaultEventId,
 					warn,
 				});
-				active = api;
+				started.push(api);
 				if (adapter.install && options.captureUnhandled !== false) {
 					uninstall = adapter.install({
 						captureUnhandled: (thrown, mechanismType, level = 'fatal') =>
@@ -215,7 +215,8 @@ export function createSentinel(
 				uninstall = null;
 				client?.close();
 				client = null;
-				if (active === api) active = null;
+				const index = started.indexOf(api);
+				if (index !== -1) started.splice(index, 1);
 				scope = new Scope(() => clock.now());
 			});
 			return flushed;

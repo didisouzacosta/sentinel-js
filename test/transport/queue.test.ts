@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DeliveryQueue, INITIAL_BACKOFF_MS, MAX_BACKOFF_MS } from '../../src/transport/queue.ts';
+import {
+	DeliveryQueue,
+	INITIAL_BACKOFF_MS,
+	MAX_BACKOFF_MS,
+	STALE_SEND_MS,
+} from '../../src/transport/queue.ts';
 import type { SendResult } from '../../src/transport/transport.ts';
 import { FakeClock, settle } from '../support/fakes.ts';
 
@@ -224,6 +229,87 @@ describe('DeliveryQueue', () => {
 		await settle();
 		expect(queue.size).toBe(30); // the default bound, not unbounded
 		expect(dropped).toHaveLength(10);
+	});
+
+	describe('flush with retryNow: false (Workers)', () => {
+		it('settles false at once when the queue can only wait', async () => {
+			const clock = new FakeClock();
+			const { send, sent } = scripted([{ kind: 'retryLater' }]);
+			const queue = new DeliveryQueue({ send, clock });
+			queue.enqueue('a');
+			await settle();
+			expect(await queue.flush(10_000, false)).toBe(false);
+			expect(sent).toHaveLength(1); // no extra attempt
+		});
+
+		it('waits for a send in flight, then settles false if it failed', async () => {
+			const clock = new FakeClock();
+			let release: (r: SendResult) => void = () => {};
+			const queue = new DeliveryQueue<string>({
+				clock,
+				send: () =>
+					new Promise((resolve) => {
+						release = resolve;
+					}),
+			});
+			queue.enqueue('a');
+			await settle();
+			const result = queue.flush(10_000, false);
+			release({ kind: 'retryLater' });
+			expect(await result).toBe(false);
+		});
+
+		it('leaves retryNow waiters waiting while retryNow:false ones settle', async () => {
+			const clock = new FakeClock();
+			const { send, sent } = scripted([{ kind: 'rateLimited', retryAfterMs: 5_000 }]);
+			const queue = new DeliveryQueue({ send, clock });
+			queue.enqueue('a');
+			await settle();
+			let eager: boolean | undefined;
+			void queue.flush(60_000, true).then((value) => {
+				eager = value;
+			});
+			expect(await queue.flush(60_000, false)).toBe(false);
+			expect(eager).toBeUndefined();
+			await clock.advance(5_000); // rate limit over: the retryNow waiter gets its delivery
+			expect(eager).toBe(true);
+			expect(sent).toEqual(['a', 'a']);
+		});
+
+		it('sends what may be sent now and settles true when done', async () => {
+			const clock = new FakeClock();
+			const { send, sent } = scripted([]);
+			const queue = new DeliveryQueue({ send, clock });
+			queue.enqueue('a');
+			queue.enqueue('b');
+			expect(await queue.flush(10_000, false)).toBe(true);
+			expect(sent).toEqual(['a', 'b']);
+		});
+	});
+
+	describe('a send that never settles (Workers request ended)', () => {
+		it('is given up after STALE_SEND_MS and its item is sent again', async () => {
+			const clock = new FakeClock();
+			const sent: string[] = [];
+			const queue = new DeliveryQueue<string>({
+				clock,
+				send: (item) => {
+					sent.push(item);
+					// the first send hangs forever, like a fetch whose request context was dropped
+					return sent.length === 1 ? new Promise(() => {}) : Promise.resolve({ kind: 'accepted' });
+				},
+			});
+			queue.enqueue('a');
+			await settle();
+			queue.enqueue('b');
+			const stuck = queue.flush(1_000, false);
+			await clock.advance(1_000);
+			expect(await stuck).toBe(false); // still stuck, not stale yet
+			clock.time += STALE_SEND_MS + 1; // no timer can fire on Workers: only time passes
+			expect(await queue.flush(10_000, false)).toBe(true);
+			expect(sent).toEqual(['a', 'a', 'b']);
+			expect(queue.size).toBe(0);
+		});
 	});
 
 	it('treats a throwing send as a retry', async () => {

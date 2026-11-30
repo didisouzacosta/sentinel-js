@@ -39,7 +39,7 @@ Browser, Astro no cliente e Expo/React Native ficam para planos próprios, sobre
 | D16 | Plano neste arquivo e resumo no sentinel-lab (`docs/plano-sdk-js.md`). Tarefas no projeto SMS do Kaneo, renomeado para "Sentinel · MCP e SDKs". |
 | D17 | Piloto: a API do Tem Horário (Worker com Hono). O SDK entra pela porta `ErrorReporter`, no lugar do `EnvelopeErrorReporter`. O site Astro continua com o reporter caseiro. |
 | D18 | No piloto, um erro real forçado em produção serve de critério. Se os frames do app aparecerem só como `index.js:linha`, o plano de source maps no servidor vira o próximo trabalho. |
-| D19 | A entrada `/hono` é um middleware que captura o erro do `onError`, põe rota, método e `request_id` nas tags e envia pelo `waitUntil`. O Hono é peer dependency opcional. |
+| D19 | A entrada `/hono` é um middleware que captura o erro do `onError`, põe rota, método e `request_id` nas tags e envia pelo `waitUntil`. Na fase 2, o Hono deixou de ser peer dependency: o middleware usa um tipo estrutural que o `Context` do Hono 4 satisfaz, e o pacote fica sem nenhuma dependência. |
 | D20 | `Sentinel.setUser({ id })` aceita só o `id`, nunca e-mail ou IP, e é opcional. |
 | D21 | Kaneo como fase opcional: o SDK substitui o stub vazio do `@sentry/node` em `cloudflare/` do fork. |
 | D22 | Ordem das fases: 1 núcleo e Node; 2 Cloudflare, Hono e piloto; 3 Deno; 4 publicação e guias; 5 Kaneo. |

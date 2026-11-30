@@ -1,7 +1,8 @@
 /**
  * Minimal Cloudflare Worker with Hono (AC3). `GET /orders/:id` throws inside a
  * Hono handler (captured by the middleware); the cron throws outside Hono
- * (captured by `withSentinel`). Run it with `node examples/worker/run.mjs`.
+ * (captured by `withSentinel`). Run it inside workerd against a Sentinel with
+ *   SENTINEL_DSN=... npx vitest run --config examples/worker/vitest.config.ts
  */
 import { Hono } from 'hono';
 import { withSentinel } from '../../src/runtime/cloudflare.ts';

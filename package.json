@@ -38,7 +38,7 @@
 		"prepare": "npm run build",
 		"lint": "biome ci .",
 		"format": "biome check --write .",
-		"typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+		"typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.workers.json --noEmit",
 		"test": "vitest run",
 		"test:workerd": "vitest run --config vitest.workers.config.ts",
 		"test:deno": "deno test --no-npm test/runtime/deno.test.ts"
@@ -46,6 +46,7 @@
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.9",
 		"@cloudflare/vitest-plugin": "^1.10.1",
+		"@cloudflare/workers-types": "^5.20261129.1",
 		"@types/node": "^22.20.7",
 		"hono": "^4.13.23",
 		"typescript": "^7.0.2",

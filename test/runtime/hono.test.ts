@@ -86,6 +86,44 @@ describe('Hono middleware', () => {
 		expect((event.tags as Record<string, string>).request_id).toMatch(/[0-9a-f-]{36}/);
 	});
 
+	it('falls back to an instance still running when the most recent one closes', async () => {
+		const { fetch, requests } = fakeFetch();
+		NodeSentinel.start({ dsn: DSN, fetch, captureUnhandled: false });
+		Sentinel.start({ dsn: DSN, fetch: fakeFetch().fetch });
+		await Sentinel.close(0);
+		const hono = new Hono();
+		hono.use('*', sentinel());
+		hono.get('/boom', () => {
+			throw new Error('boom');
+		});
+		await hono.request('/boom');
+		await NodeSentinel.flush(1000);
+		expect(eventOf(requests[0]?.body ?? '').platform).toBe('node');
+	});
+
+	it('captures a 5xx HTTPException and non-Error throws (rethrown to Hono)', async () => {
+		const { fetch, requests } = fakeFetch();
+		NodeSentinel.start({ dsn: DSN, fetch, captureUnhandled: false });
+		const hono = new Hono();
+		hono.use('*', sentinel());
+		hono.get('/unavailable', () => {
+			throw new HTTPException(503, { message: 'maintenance' });
+		});
+		hono.get('/string', () => {
+			throw 'plain string';
+		});
+		hono.onError((error, c) =>
+			error instanceof HTTPException ? error.getResponse() : c.text('x', 500),
+		);
+		expect((await hono.request('/unavailable')).status).toBe(503);
+		await expect(Promise.resolve(hono.request('/string'))).rejects.toBe('plain string');
+		await NodeSentinel.flush(1000);
+		const values = requests.map(
+			(r) => (eventOf(r.body).exception as { values: Array<{ value: string }> }).values[0]?.value,
+		);
+		expect(values).toEqual(['maintenance', 'plain string']);
+	});
+
 	it('does nothing when the SDK was never started and no start option is given', async () => {
 		const hono = new Hono();
 		hono.use('*', sentinel());

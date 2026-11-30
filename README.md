@@ -75,7 +75,8 @@ export default withSentinel(
   - sends each request's events through `ctx.waitUntil` (for up to 10 s).
 - **No `nodejs_compat` needed.** The SDK uses only web APIs.
 - **Concurrency:** Workers run many requests in the same isolate, so pass per-request data in `capture`'s second argument (`request`, `tags`, `user`) rather than with `setTag`/`setUser`. A `Request` can be passed as is.
-- **During an outage,** each request only sends what may be sent now; a failed event is retried when its backoff ends, not on every request.
+- **During an outage,** each request only sends what may be sent now; a failed event is retried by the first request after its backoff ends, not by every request.
+- **Concurrent requests share one queue.** An event captured during request B can be sent while request A's `waitUntil` is open. If Sentinel takes longer than 10 s to answer and A's `waitUntil` ends mid-send, that send is given up after 15 s and its event is sent again by a later request (Sentinel ignores the duplicate), or lost if the isolate is evicted first.
 - **Stack frames** point into your bundle (`index.js:120`) until server-side source maps exist.
 
 ## Hono

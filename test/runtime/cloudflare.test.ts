@@ -100,10 +100,20 @@ describe('withSentinel', () => {
 		]);
 	});
 
-	it('keeps other handler members reachable', () => {
-		const handler = { fetch: () => new Response('x'), email: () => 'email handler' };
-		const worker = withSentinel({ dsn: DSN }, handler);
+	it('keeps other handler members reachable, with this bound to the handler', async () => {
+		class App {
+			#name = 'email handler';
+			fetch() {
+				return new Response(this.#name);
+			}
+			email() {
+				return this.#name;
+			}
+		}
+		const worker = withSentinel({ dsn: DSN }, new App());
 		expect(worker.email()).toBe('email handler');
+		const response = await worker.fetch?.(new Request('https://a.example/'), {}, fakeCtx());
+		expect(await response?.text()).toBe('email handler');
 	});
 
 	it('does not retry an outage on every request', async () => {
@@ -126,6 +136,17 @@ describe('withSentinel', () => {
 		expect(await second.pending[0]).toBe(false); // settles at once, no new attempt
 		await settle();
 		expect(requests).toHaveLength(1);
+	});
+
+	it('keeps serving when the options function throws (missing binding)', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const worker = withSentinel(
+			(env: { SENTINEL_DSN?: string }) => ({ dsn: (env.SENTINEL_DSN as string).trim() }),
+			{ fetch: () => new Response('still up') },
+		);
+		const response = await worker.fetch?.(new Request('https://a.example/'), {}, fakeCtx());
+		expect(await response?.text()).toBe('still up');
+		expect(Sentinel.isEnabled()).toBe(false);
 	});
 
 	it('gives waitUntil a bounded flush', () => {

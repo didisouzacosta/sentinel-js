@@ -61,31 +61,41 @@ function read<T>(get: () => T): T | undefined {
 export function sentinel(options: HonoMiddlewareOptions = {}) {
 	const header = options.requestIdHeader ?? 'x-request-id';
 	return async (c: HonoContextLike, next: () => Promise<void>): Promise<void> => {
-		await next();
+		// Hono turns Error throws into `c.error`; anything else (a thrown string, an
+		// `onError` that throws) makes `next()` reject: capture it too, then rethrow.
+		let rejected: { error: unknown } | undefined;
+		try {
+			await next();
+		} catch (error) {
+			rejected = { error };
+		}
 		let target: SentinelApi | null = activeSentinel();
 		if (!target && options.start) {
 			startOnce(options.start as (env: unknown) => SentinelOptions, c.env, WorkerSentinel);
 			target = activeSentinel();
 		}
-		if (!target) return;
-		const error = c.error;
-		if (error !== undefined && !isClientHttpException(error)) {
-			const routePath = read(() => (c.req as { routePath?: unknown }).routePath);
-			const fromVariable = read(() => (c as { get?: (key: string) => unknown }).get?.('requestId'));
-			const requestId =
-				typeof fromVariable === 'string' ? fromVariable : read(() => c.req.header(header));
-			const tags: Record<string, string> = { method: c.req.method };
-			if (typeof routePath === 'string') tags.route = routePath;
-			if (requestId) tags.request_id = requestId;
-			target.capture(error, {
-				mechanism: { type: 'hono', handled: false },
-				tags,
-				request: c.req.raw,
-			});
-		}
-		settleAfter(
-			read(() => c.executionCtx),
-			target,
-		);
+		if (target) report(c, target, rejected ? rejected.error : c.error, header);
+		if (rejected) throw rejected.error;
 	};
+}
+
+function report(c: HonoContextLike, target: SentinelApi, error: unknown, header: string): void {
+	if (error !== undefined && !isClientHttpException(error)) {
+		const routePath = read(() => (c.req as { routePath?: unknown }).routePath);
+		const fromVariable = read(() => (c as { get?: (key: string) => unknown }).get?.('requestId'));
+		const requestId =
+			typeof fromVariable === 'string' ? fromVariable : read(() => c.req.header(header));
+		const tags: Record<string, string> = { method: c.req.method };
+		if (typeof routePath === 'string') tags.route = routePath;
+		if (requestId) tags.request_id = requestId;
+		target.capture(error, {
+			mechanism: { type: 'hono', handled: false },
+			tags,
+			request: c.req.raw,
+		});
+	}
+	settleAfter(
+		read(() => c.executionCtx),
+		target,
+	);
 }
