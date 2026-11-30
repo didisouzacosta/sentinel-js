@@ -237,7 +237,7 @@ app.use('*', sentinel());   // captura no onError, tags de rota/método/request_
 
 | Fase | Estado |
 |---|---|
-| 0 — Repositório | pendente |
+| 0 — Repositório | ✅ 30/11/2026: pacote ESM sem dependências de runtime, TypeScript 7 com imports `.ts` reescritos no build, Biome, Vitest, testes de carga em Node, Deno e workerd, CI nos três; `AGENTS.md` da base compartilhada sem as ferramentas de Swift (ver `.ai/PROJECT_GUIDE.md`) |
 | 1 — Núcleo e Node | pendente |
 | 2 — Cloudflare, Hono e piloto | pendente |
 | 3 — Deno | pendente |
