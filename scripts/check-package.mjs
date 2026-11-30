@@ -7,8 +7,13 @@ import { join } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname;
 const work = mkdtempSync(join(tmpdir(), 'sentinel-package-'));
+// Under `npm publish --dry-run` (prepublishOnly), npm passes its dry-run flag down in
+// npm_config_* variables: the inner `npm pack` would then write no tarball to check.
+const env = Object.fromEntries(
+	Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'npm_config_dry_run'),
+);
 const run = (command, args, cwd = work) =>
-	execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+	execFileSync(command, args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
 
 try {
 	const [packed] = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', work], root));
