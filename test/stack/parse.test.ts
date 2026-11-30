@@ -25,6 +25,12 @@ const DENO_INTERNAL = `Error: no
     at handler (file:///srv/main.ts:3:9)
     at ext:deno_http/00_serve.ts:403:26`;
 
+/** Real Deno 2.9 output (paths shortened): top-level await, a class method, a jsr dependency. */
+const DENO_REAL = `Error: boom
+    at check (https://jsr.io/@std/assert/1.0.0/assert.ts:21:11)
+    at inner (file:///srv/app/main.ts:1:57)
+    at async file:///srv/app/main.ts:3:7`;
+
 const EVAL = `Error: from eval
     at eval (eval at run (/app/a.js:2:10), <anonymous>:1:7)
     at run (/app/a.js:2:10)`;
@@ -176,6 +182,22 @@ describe('anonymizeHome', () => {
 	});
 });
 
+describe('Deno stacks', () => {
+	it('keeps app frames in app and the jsr dependency out (real Deno 2 output)', () => {
+		expect(parseStack(DENO_REAL)).toEqual([
+			{ filename: '/srv/app/main.ts', lineno: 3, colno: 7, in_app: true },
+			{ function: 'inner', filename: '/srv/app/main.ts', lineno: 1, colno: 57, in_app: true },
+			{
+				function: 'check',
+				filename: 'https://jsr.io/@std/assert/1.0.0/assert.ts',
+				lineno: 21,
+				colno: 11,
+				in_app: false,
+			},
+		]);
+	});
+});
+
 describe('isInApp', () => {
 	it.each([
 		['/app/src/a.ts', true],
@@ -189,7 +211,13 @@ describe('isInApp', () => {
 		['cloudflare:workers', false],
 		['deno:runtime/js', false],
 		['C:/app/a.js', true],
-		['https://cdn.example.com/app.js', true],
+		['https://jsr.io/@std/assert/1.0.0/equals.ts', false],
+		['https://deno.land/x/oak@v17.0.0/mod.ts', false],
+		['http://localhost:8000/dep.ts', false],
+		['/Users/ana/Library/Caches/deno/npm/registry.npmjs.org/hono/4.0.0/dist/index.js', false],
+		['/home/ana/code/deno/npm/esm/app.js', true],
+		['/home/ana/.cache/deno/npm/npm.example.com/x/1.0.0/a.js', false],
+		['C:\\Users\\ana\\AppData\\Local\\deno\\npm\\registry.npmjs.org\\x\\1.0.0\\a.js', false],
 		['file:///app/a.js', true],
 		['<anonymous>', false],
 		[undefined, false],

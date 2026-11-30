@@ -24,6 +24,10 @@
 			"types": "./dist/runtime/node.d.ts",
 			"default": "./dist/runtime/node.js"
 		},
+		"./deno": {
+			"types": "./dist/runtime/deno.d.ts",
+			"default": "./dist/runtime/deno.js"
+		},
 		"./cloudflare": {
 			"types": "./dist/runtime/cloudflare.d.ts",
 			"default": "./dist/runtime/cloudflare.js"
@@ -41,7 +45,7 @@
 		"typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.workers.json --noEmit",
 		"test": "vitest run",
 		"test:workerd": "vitest run --config vitest.workers.config.ts",
-		"test:deno": "deno test --no-npm test/runtime/deno.test.ts"
+		"test:deno": "deno test --no-npm --allow-run --allow-net=127.0.0.1 --allow-read test/runtime/deno.test.ts"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.9",

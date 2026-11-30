@@ -26,8 +26,8 @@ escopo explícito.
   - Deno 2+;
   - Cloudflare Workers com `compatibility_date` atual e sem `nodejs_compat`.
 - Projeto: um pacote npm na raiz (`package.json`, ESM, `"private": true` até a fase 4).
-- Entradas: `.` (`src/index.ts`, só tipos e identidade) e `./node` (`src/runtime/node.ts`). As
-  entradas `/deno`, `/cloudflare` e `/hono` chegam nas fases 2 e 3.
+- Entradas: `.` (`src/index.ts`, só tipos e identidade), `./node`, `./deno`, `./cloudflare` e
+  `./hono` (`src/runtime/`).
 - Linguagem e versão:
   - TypeScript 7 (`tsc`), `strict`, `noUncheckedIndexedAccess` e `exactOptionalPropertyTypes`;
   - imports relativos com extensão `.ts` (`allowImportingTsExtensions`), que o build reescreve para
@@ -95,10 +95,12 @@ usa começa.
 - Testes:
   - `test/` espelha `src/`, com dublês em `test/support/fakes.ts` (relógio e `fetch`);
   - `test/runtime/` tem as suítes de cada runtime. `node.test.ts` sobe processos filhos
-    (`test/runtime/node-fixtures/`) contra um servidor HTTP local;
+    (`test/runtime/node-fixtures/`) contra um servidor HTTP local; `deno.test.ts` (roda com
+    `deno test`) faz o mesmo com `test/runtime/deno-fixtures/`, cada filho só com
+    `--allow-net=127.0.0.1`; `deno-hooks.test.ts` testa a lógica dos ganchos do Deno no Vitest;
   - `test/contract.test.ts` e `test/fixtures/handled-error.envelope` formam o contrato com o
     servidor (cópia em `sentinel-lab/packages/workers-sentinel/test/fixtures/sentinel-js-handled-error.envelope`).
-- Exemplos: `examples/node/` (AC3).
+- Exemplos: `examples/node/`, `examples/deno/` e `examples/worker/` (AC3).
 
 ## Estado, concorrência e efeitos
 
@@ -112,7 +114,9 @@ usa começa.
   - rede só para o endpoint do DSN;
   - nenhum arquivo é gravado;
   - no Workers, o envio vai pelo `ctx.waitUntil`;
-  - no Node, `beforeExit` e `SIGTERM` fazem `flush`.
+  - no Node, `beforeExit` e `SIGTERM` fazem `flush`;
+  - no Deno, o `beforeunload` faz `flush` uma vez, e um erro não tratado faz `flush` e sai com código 1;
+    o SDK não usa nenhuma API do Deno que peça permissão além da rede.
 
 ## Regras de implementação
 
