@@ -215,6 +215,8 @@ describe('isInApp', () => {
 		['https://deno.land/x/oak@v17.0.0/mod.ts', false],
 		['http://localhost:8000/dep.ts', false],
 		['/Users/ana/Library/Caches/deno/npm/registry.npmjs.org/hono/4.0.0/dist/index.js', false],
+		['/home/ana/code/deno/npm/esm/app.js', true],
+		['/home/ana/.cache/deno/npm/npm.example.com/x/1.0.0/a.js', false],
 		['C:\\Users\\ana\\AppData\\Local\\deno\\npm\\registry.npmjs.org\\x\\1.0.0\\a.js', false],
 		['file:///app/a.js', true],
 		['<anonymous>', false],

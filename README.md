@@ -68,8 +68,8 @@ Deno.serve(async (request) => {
 - **Permissions:** the SDK needs only `--allow-net=<DSN host>`. It never reads files or environment variables, so Deno never prompts for it (reading `SENTINEL_DSN` as above is your app's `--allow-env`).
 - **Errors nobody catches** (an uncaught throw, an unhandled rejection, a throw at the top level of the main module) are captured as `fatal`. The SDK holds Deno's exit, prints the error the way Deno does, sends it for up to 2 s, then exits with code 1.
   - If your app's own `error` or `unhandledrejection` listener calls `preventDefault()`, your app keeps running and the event is captured as `error`.
-- **Delivery:** the same queue as on Node. When the event loop runs out of work, the SDK sends what is waiting (once, for up to 2 s), so a script that ends normally does not lose its last events. Retries never keep a finished script alive.
-- **File paths:** under the main module's folder they become relative (`main.ts`, `lib/db.ts`); under a home folder they start with `~`. Frames from `jsr.io`, `deno.land` or other URLs, and from Deno's npm cache, are not marked in app.
+- **Delivery:** the same queue as on Node. When the event loop runs out of work, the SDK sends what is waiting (once per run, for up to 2 s, so an unreachable Sentinel cannot keep the script alive), and a script that ends normally does not lose its last events. Retries never keep a finished script alive.
+- **File paths:** under the main module's folder they become relative (`main.ts`, `lib/db.ts`); under a home folder they start with `~`. Frames from `jsr.io`, `deno.land` or other URLs, and from Deno's npm cache, are not marked in app (so an app run straight from a URL, `deno run https://…`, has no frame in app).
 - **Not covered:** `SIGTERM` and `SIGINT`. Deno ends right away on them, and re-raising a signal needs `--allow-run`. On a server, call `await Sentinel.flush()` in your own shutdown handler.
 
 ## Cloudflare Workers

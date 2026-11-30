@@ -184,6 +184,28 @@ describe('Deno hooks', () => {
 		expect(flushes).toEqual([EXIT_FLUSH_MS]);
 	});
 
+	it('starts the exit only once for two errors in the same tick', async () => {
+		const print = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { target, captured, flushes, exits } = setup();
+		target.dispatchEvent(rejectionEvent(new Error('one')));
+		target.dispatchEvent(rejectionEvent(new Error('two')));
+		await drain();
+		expect(captured.map((c) => (c.thrown as Error).message)).toEqual(['one', 'two']);
+		expect(print).toHaveBeenCalledOnce();
+		expect(flushes).toEqual([EXIT_FLUSH_MS]);
+		expect(exits).toEqual([1]);
+	});
+
+	it('uses the message of an error event that has no error value', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { target, captured } = setup();
+		const event = new Event('error', { cancelable: true });
+		Object.defineProperty(event, 'message', { value: 'Script error' });
+		target.dispatchEvent(event);
+		await drain();
+		expect(captured[0]?.thrown).toBe('Script error');
+	});
+
 	it('removes its listeners on close', async () => {
 		const { target, captured, uninstall } = setup();
 		uninstall();
@@ -203,6 +225,7 @@ describe('denoPathNormalizer', () => {
 		['file:///srv/app/main.ts', '/srv/application/x.ts', '/srv/application/x.ts'],
 		['file:///C:/app/main.ts', 'C:/app/src/a.ts', 'src/a.ts'],
 		['file:///C:/app/main.ts', 'C:\\app\\src\\a.ts', 'src/a.ts'],
+		['file:///c:/app/main.ts', 'C:/App/src/a.ts', 'src/a.ts'],
 		['file:///srv/my%20app/main.ts', '/srv/my app/a.ts', 'a.ts'],
 		['https://example.com/main.ts', '/home/ana/a.ts', '~/a.ts'],
 		[

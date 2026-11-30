@@ -34,12 +34,18 @@ export function anonymizeHome(path: string): string {
  */
 const REMOTE_MODULE = /^https?:\/\//i;
 
+/**
+ * Deno's global npm cache, used without a node_modules folder:
+ * `…/deno/npm/registry.npmjs.org/pkg/1.0.0/…`. The registry host (with a dot)
+ * tells it from a project folder that happens to be called `deno/npm`.
+ */
+const DENO_NPM_CACHE = /\/deno\/npm\/[^/]+\.[^/]+\//i;
+
 /** A frame is the app's own code unless it comes from a dependency or the runtime. */
 export function isInApp(path: string | undefined): boolean {
 	if (!path) return false;
 	if (path.includes('/node_modules/') || path.includes('\\node_modules\\')) return false;
-	// Deno's global npm cache (`…/deno/npm/registry.npmjs.org/pkg/1.0.0/…`), used without a node_modules folder.
-	if (path.replace(/\\/g, '/').includes('/deno/npm/')) return false;
+	if (DENO_NPM_CACHE.test(path.replace(/\\/g, '/'))) return false;
 	if (REMOTE_MODULE.test(path)) return false;
 	if (RUNTIME_SCHEME.test(path)) return false;
 	return !NOT_IN_APP_PREFIXES.some((prefix) => path.startsWith(prefix));

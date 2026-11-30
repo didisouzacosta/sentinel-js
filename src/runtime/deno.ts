@@ -52,9 +52,12 @@ export function denoPathNormalizer(mainModule: string | undefined): FilenameNorm
 			base = '';
 		}
 	}
+	// Windows paths compare case-insensitively (`c:/app` and `C:/app` are the same folder).
+	const windows = /^[A-Za-z]:\//.test(base);
+	const key = (path: string) => (windows ? path.toLowerCase() : path);
 	return (raw) => {
 		const path = raw.replace(/\\/g, '/');
-		if (base && path.startsWith(base)) return path.slice(base.length);
+		if (base && key(path).startsWith(key(base))) return path.slice(base.length);
 		return anonymizeHome(path);
 	};
 }
@@ -143,6 +146,8 @@ export function installDenoHooks(
 				return;
 			}
 			hooks.captureUnhandled(thrown, mechanismType);
+			// Two errors in the same tick: the first one already started the exit.
+			if (exiting) return;
 			exiting = true;
 			// Printed first: if the process is killed during the flush, the error is still in the logs.
 			printUnhandled(thrown, inPromise);
@@ -153,7 +158,10 @@ export function installDenoHooks(
 	};
 
 	const onError = (event: Event) => {
-		handle(event, (event as ErrorEvent).error, 'onerror', false);
+		const { error, message } = event as ErrorEvent;
+		// An ErrorEvent can carry only a message; `throw undefined` has neither.
+		const thrown = error === undefined && typeof message === 'string' && message ? message : error;
+		handle(event, thrown, 'onerror', false);
 	};
 	const onRejection = (event: Event) => {
 		handle(event, (event as PromiseRejectionEvent).reason, 'onunhandledrejection', true);
