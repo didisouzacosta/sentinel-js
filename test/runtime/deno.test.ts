@@ -44,7 +44,7 @@ function eventOf(body: string): Event {
 }
 
 /** Runs a fixture against a local ingest server that answers with `status`. */
-async function run(fixture: string, status = 200): Promise<Run> {
+async function run(fixture: string, status = 200, extraArgs: string[] = []): Promise<Run> {
 	const received: Received[] = [];
 	const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen: () => {} }, async (req) => {
 		received.push({ auth: req.headers.get('x-sentry-auth'), body: await req.text() });
@@ -59,7 +59,9 @@ async function run(fixture: string, status = 200): Promise<Run> {
 				'--no-prompt',
 				'--no-config',
 				'--allow-net=127.0.0.1',
-				new URL(`./deno-fixtures/${fixture}`, import.meta.url).pathname,
+				...extraArgs,
+				// A file URL, not a path: a checkout path with spaces stays valid.
+				new URL(`./deno-fixtures/${fixture}`, import.meta.url).href,
 				dsn,
 			],
 			stdout: 'piped',
@@ -156,4 +158,20 @@ Deno.test('a failing server does not keep a finished script alive', async () => 
 	// The send at capture and one more try when the loop empties; the 30 s retry timer is unref'd.
 	assertEquals(result.received.length, 2, 'attempts');
 	assert(result.ms < 10_000, `took ${result.ms} ms`);
+});
+
+Deno.test('a crash in a worker is sent, then still reaches the parent, which exits 1', async () => {
+	// A worker's modules (the fixture and the SDK source) need read access: the app's need, not the SDK's.
+	const repository = new URL('../../', import.meta.url).pathname;
+	const result = await run('worker-parent.ts', 200, [`--allow-read=${repository}`]);
+	assertEquals(result.code, 1, `exit code (stderr: ${result.stderr})`);
+	assert(result.stderr.includes('worker crash'), `stderr: ${result.stderr}`);
+	const event = onlyEvent(result);
+	assertEquals(event.level, 'fatal', 'level');
+	assertEquals(exceptionOf(event).value, 'worker crash', 'value');
+	const frames = exceptionOf(event).stacktrace.frames;
+	assert(
+		frames.every((frame) => !/^\/(?:Users|home)\/[^/]+\//.test(frame.filename ?? '')),
+		`home folder in a frame: ${JSON.stringify(frames)}`,
+	);
 });

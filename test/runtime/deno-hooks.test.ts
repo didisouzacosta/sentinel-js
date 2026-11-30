@@ -6,6 +6,7 @@ import {
 	denoPathNormalizer,
 	EXIT_FLUSH_MS,
 	installDenoHooks,
+	valueFromMessage,
 } from '../../src/runtime/deno.ts';
 import { settle } from '../support/fakes.ts';
 
@@ -206,6 +207,46 @@ describe('Deno hooks', () => {
 		expect(captured[0]?.thrown).toBe('Script error');
 	});
 
+	it('in a Web Worker, flushes then throws the error again instead of exiting', async () => {
+		vi.useFakeTimers();
+		try {
+			const target = new EventTarget();
+			const flushes: number[] = [];
+			const exits: number[] = [];
+			installDenoHooks(
+				target,
+				{
+					version: { deno: '2' },
+					build: { os: 'linux' },
+					exit: (code) => {
+						exits.push(code);
+						throw new ExitCalled();
+					},
+				},
+				{
+					captureUnhandled: () => 'id',
+					flush: (ms) => {
+						flushes.push(ms);
+						return Promise.resolve(true);
+					},
+				},
+				true,
+			);
+			const error = new Error('worker crash');
+			target.dispatchEvent(errorEvent(error));
+			await settle();
+			expect(flushes).toEqual([EXIT_FLUSH_MS]);
+			expect(exits).toEqual([]);
+			expect(() => vi.runAllTimers()).toThrow(error);
+			// The listeners are gone: the rethrown error goes to the runtime (and the parent).
+			const again = errorEvent(error);
+			target.dispatchEvent(again);
+			expect(again.defaultPrevented).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('removes its listeners on close', async () => {
 		const { target, captured, uninstall } = setup();
 		uninstall();
@@ -226,6 +267,10 @@ describe('denoPathNormalizer', () => {
 		['file:///C:/app/main.ts', 'C:/app/src/a.ts', 'src/a.ts'],
 		['file:///C:/app/main.ts', 'C:\\app\\src\\a.ts', 'src/a.ts'],
 		['file:///c:/app/main.ts', 'C:/App/src/a.ts', 'src/a.ts'],
+		['file:///Users/ana/proj/main.ts', '/Users/ana/proj/lib.ts', 'lib.ts'],
+		['file:///main.ts', '/Users/alice/proj/lib.ts', '~/proj/lib.ts'],
+		['file:///main.ts', '/srv/app/x.ts', 'srv/app/x.ts'],
+		['file:///home/main.ts', '/home/bob/x.ts', '~/x.ts'],
 		['file:///srv/my%20app/main.ts', '/srv/my app/a.ts', 'a.ts'],
 		['https://example.com/main.ts', '/home/ana/a.ts', '~/a.ts'],
 		[
@@ -235,6 +280,18 @@ describe('denoPathNormalizer', () => {
 		],
 	])('main %s: %s → %s', (main, path, expected) => {
 		expect(denoPathNormalizer(main)(path)).toBe(expected);
+	});
+});
+
+describe('valueFromMessage', () => {
+	it.each([
+		['Uncaught undefined', undefined],
+		['Uncaught Script error', 'Script error'],
+		['Script error', 'Script error'],
+		['', undefined],
+		[undefined, undefined],
+	])('%s → %s', (message, expected) => {
+		expect(valueFromMessage(message)).toBe(expected);
 	});
 });
 

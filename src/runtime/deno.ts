@@ -38,7 +38,8 @@ function denoNamespace(): DenoLike | undefined {
  * Deno can only give the working directory and the home directory with
  * `--allow-read` and `--allow-env`, so the main module's folder stands in for
  * the working directory: paths under it become relative. Other paths under a
- * usual home folder start with `~`.
+ * usual home folder start with `~`. The home folder is replaced first, so a
+ * main module at `/` or `/home/main.ts` cannot bring a user name back.
  */
 export function denoPathNormalizer(mainModule: string | undefined): FilenameNormalizer {
 	let base = '';
@@ -55,10 +56,13 @@ export function denoPathNormalizer(mainModule: string | undefined): FilenameNorm
 	// Windows paths compare case-insensitively (`c:/app` and `C:/app` are the same folder).
 	const windows = /^[A-Za-z]:\//.test(base);
 	const key = (path: string) => (windows ? path.toLowerCase() : path);
+	const anonymousBase = base ? anonymizeHome(base) : '';
 	return (raw) => {
-		const path = raw.replace(/\\/g, '/');
-		if (base && key(path).startsWith(key(base))) return path.slice(base.length);
-		return anonymizeHome(path);
+		const path = anonymizeHome(raw);
+		if (anonymousBase && key(path).startsWith(key(anonymousBase))) {
+			return path.slice(anonymousBase.length);
+		}
+		return path;
 	};
 }
 
@@ -108,11 +112,16 @@ function printUnhandled(error: unknown, inPromise: boolean): void {
  *   `fatal`, and the SDK does not exit.
  * - `beforeunload` (the event loop ran out of work) flushes once, keeping the
  *   loop alive until the flush ends.
+ * - In a Web Worker, `Deno.exit` would end only the worker and hide the crash
+ *   from the parent. There, after the flush, the SDK removes its listeners and
+ *   throws the error again, so it reaches the parent's `onerror` as without
+ *   the SDK.
  */
 export function installDenoHooks(
 	target: GlobalEventsLike,
 	deno: DenoLike,
 	hooks: RuntimeHooks,
+	inWorker = false,
 ): () => void {
 	let exiting = false;
 	let flushedBeforeUnload = false;
@@ -149,6 +158,13 @@ export function installDenoHooks(
 			// Two errors in the same tick: the first one already started the exit.
 			if (exiting) return;
 			exiting = true;
+			if (inWorker) {
+				void hooks.flush(EXIT_FLUSH_MS).finally(() => {
+					uninstall();
+					rethrowLater(thrown);
+				});
+				return;
+			}
 			// Printed first: if the process is killed during the flush, the error is still in the logs.
 			printUnhandled(thrown, inPromise);
 			void hooks.flush(EXIT_FLUSH_MS).finally(() => {
@@ -159,9 +175,7 @@ export function installDenoHooks(
 
 	const onError = (event: Event) => {
 		const { error, message } = event as ErrorEvent;
-		// An ErrorEvent can carry only a message; `throw undefined` has neither.
-		const thrown = error === undefined && typeof message === 'string' && message ? message : error;
-		handle(event, thrown, 'onerror', false);
+		handle(event, error === undefined ? valueFromMessage(message) : error, 'onerror', false);
 	};
 	const onRejection = (event: Event) => {
 		handle(event, (event as PromiseRejectionEvent).reason, 'onunhandledrejection', true);
@@ -173,14 +187,37 @@ export function installDenoHooks(
 		void hooks.flush(EXIT_FLUSH_MS);
 	};
 
-	target.addEventListener('error', onError);
-	target.addEventListener('unhandledrejection', onRejection);
-	target.addEventListener('beforeunload', onBeforeUnload);
-	return () => {
+	const uninstall = () => {
 		target.removeEventListener('error', onError);
 		target.removeEventListener('unhandledrejection', onRejection);
 		target.removeEventListener('beforeunload', onBeforeUnload);
 	};
+	target.addEventListener('error', onError);
+	target.addEventListener('unhandledrejection', onRejection);
+	target.addEventListener('beforeunload', onBeforeUnload);
+	return uninstall;
+}
+
+/**
+ * An ErrorEvent without an error value: `throw undefined` in Deno comes as
+ * the message `Uncaught undefined`, which stays `undefined`; another message
+ * (an event dispatched by hand) is kept without Deno's `Uncaught ` prefix.
+ */
+export function valueFromMessage(message: unknown): unknown {
+	if (typeof message !== 'string' || !message || message === 'Uncaught undefined') return undefined;
+	return message.replace(/^Uncaught /, '');
+}
+
+/** Throws outside the SDK's listeners, so the runtime handles the error as if the SDK were not there. */
+export function rethrowLater(thrown: unknown): void {
+	globalThis.setTimeout(() => {
+		throw thrown;
+	}, 0);
+}
+
+function inWebWorker(): boolean {
+	const scope = (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope;
+	return typeof scope === 'function' && globalThis instanceof (scope as new () => unknown);
 }
 
 const deno = denoNamespace();
@@ -193,7 +230,9 @@ export const denoAdapter: RuntimeAdapter = {
 	}),
 	normalizeFilename: denoPathNormalizer(deno?.mainModule),
 	install: (hooks) =>
-		deno ? installDenoHooks(globalThis as unknown as GlobalEventsLike, deno, hooks) : () => {},
+		deno
+			? installDenoHooks(globalThis as unknown as GlobalEventsLike, deno, hooks, inWebWorker())
+			: () => {},
 };
 
 /** The SDK for Deno 2+. `Sentinel.start({ dsn })` once at startup; needs only `--allow-net=<DSN host>`. */
