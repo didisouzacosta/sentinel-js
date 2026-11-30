@@ -78,6 +78,22 @@ describe('parseStack', () => {
 		});
 	});
 
+	it('keeps the Workers runtime out of the app (real D1 failure seen in the pilot)', () => {
+		const frames = parseStack(
+			[
+				'Error: D1_ERROR: no such table: businesses: SQLITE_ERROR',
+				'    at D1DatabaseSessionAlwaysPrimary._sendOrThrow (cloudflare-internal:d1-api:191:19)',
+				'    at async cloudflare-internal:d1-api:413:19',
+				'    at async time (index.js:12054:14)',
+			].join('\n'),
+		);
+		expect(frames.map((f) => [f.filename, f.in_app])).toEqual([
+			['index.js', true],
+			['cloudflare-internal:d1-api', false],
+			['cloudflare-internal:d1-api', false],
+		]);
+	});
+
 	it('treats Deno ext: frames as runtime code', () => {
 		expect(parseStack(DENO_INTERNAL).map((f) => f.in_app)).toEqual([false, true]);
 	});
@@ -169,6 +185,12 @@ describe('isInApp', () => {
 		['C:\\app\\node_modules\\x.js', false],
 		['node:fs', false],
 		['ext:core/01_core.js', false],
+		['cloudflare-internal:d1-api', false],
+		['cloudflare:workers', false],
+		['deno:runtime/js', false],
+		['C:/app/a.js', true],
+		['https://cdn.example.com/app.js', true],
+		['file:///app/a.js', true],
 		['<anonymous>', false],
 		[undefined, false],
 	])('%s → %s', (path, expected) => {

@@ -6,7 +6,13 @@ export const MAX_FRAMES = 100;
 /** Rewrites a frame's path for grouping (e.g. relative to the working directory). */
 export type FilenameNormalizer = (path: string) => string;
 
-const NOT_IN_APP_PREFIXES = ['node:', 'internal/', 'ext:', 'deno:', 'native', '<anonymous>'];
+const NOT_IN_APP_PREFIXES = ['internal/', 'native', '<anonymous>'];
+/**
+ * A runtime module scheme: `node:fs`, `ext:core/…`, `deno:…`,
+ * `cloudflare-internal:d1-api`, `cloudflare:workers`. Not a URL (`https://`,
+ * `file://`) and not a Windows drive (`C:`), which have `//` or a single letter.
+ */
+const RUNTIME_SCHEME = /^[a-z][a-z0-9+.-]+:(?!\/\/)/i;
 
 const HOME_PREFIX =
 	/^(?:\/System\/Volumes\/Data)?(?:\/Users\/[^/]+|\/(?:var\/|export\/)?home\/[^/]+|\/root|\/mnt\/[a-z]\/Users\/[^/]+|[A-Za-z]:\/Users\/[^/]+)(?=\/|$)/;
@@ -25,6 +31,7 @@ export function anonymizeHome(path: string): string {
 export function isInApp(path: string | undefined): boolean {
 	if (!path) return false;
 	if (path.includes('/node_modules/') || path.includes('\\node_modules\\')) return false;
+	if (RUNTIME_SCHEME.test(path)) return false;
 	return !NOT_IN_APP_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
 
