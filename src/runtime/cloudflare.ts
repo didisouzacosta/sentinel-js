@@ -1,5 +1,10 @@
 import type { SentinelOptions } from '../core/options.ts';
-import { createSentinel, type RuntimeAdapter, type SentinelApi } from '../core/sentinel.ts';
+import {
+	createSentinel,
+	type RuntimeAdapter,
+	type SentinelApi,
+	wasCaptured,
+} from '../core/sentinel.ts';
 import { anonymizeHome } from '../stack/parse.ts';
 
 /** How long `waitUntil` may keep a Worker alive for its events (Workers allows 30 s after the response). */
@@ -120,6 +125,9 @@ function forward(handler: object, skip: ReadonlySet<PropertyKey>): Record<Proper
 					const value = Reflect.get(handler, key, handler);
 					return typeof value === 'function' ? value.bind(handler) : value;
 				},
+				set: (value: unknown) => {
+					Reflect.set(handler, key, value, handler);
+				},
 			});
 		}
 	}
@@ -149,10 +157,11 @@ export function withSentinel<Env, H extends WrappableHandler>(
 			try {
 				return await fetch.call(handler, request, env, ctx);
 			} catch (error) {
-				Sentinel.capture(error, {
-					mechanism: { type: 'cloudflare', handled: false },
-					request,
-				});
+				if (!wasCaptured(error))
+					Sentinel.capture(error, {
+						mechanism: { type: 'cloudflare', handled: false },
+						request,
+					});
 				throw error;
 			} finally {
 				settleAfter(ctx);
@@ -165,10 +174,11 @@ export function withSentinel<Env, H extends WrappableHandler>(
 			try {
 				return await scheduled.call(handler, controller, env, ctx);
 			} catch (error) {
-				Sentinel.capture(error, {
-					mechanism: { type: 'cloudflare', handled: false },
-					tags: { cron: controller.cron },
-				});
+				if (!wasCaptured(error))
+					Sentinel.capture(error, {
+						mechanism: { type: 'cloudflare', handled: false },
+						tags: { cron: controller.cron },
+					});
 				throw error;
 			} finally {
 				settleAfter(ctx);
@@ -181,10 +191,11 @@ export function withSentinel<Env, H extends WrappableHandler>(
 			try {
 				return await queue.call(handler, batch, env, ctx);
 			} catch (error) {
-				Sentinel.capture(error, {
-					mechanism: { type: 'cloudflare', handled: false },
-					tags: { queue: batch.queue },
-				});
+				if (!wasCaptured(error))
+					Sentinel.capture(error, {
+						mechanism: { type: 'cloudflare', handled: false },
+						tags: { queue: batch.queue },
+					});
 				throw error;
 			} finally {
 				settleAfter(ctx);

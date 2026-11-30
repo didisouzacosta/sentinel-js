@@ -312,6 +312,34 @@ describe('DeliveryQueue', () => {
 		});
 	});
 
+	it('ignores a given-up send that resolves late', async () => {
+		const clock = new FakeClock();
+		const sent: string[] = [];
+		let lateRelease: (r: SendResult) => void = () => {};
+		const queue = new DeliveryQueue<string>({
+			clock,
+			send: (item) => {
+				sent.push(item);
+				if (sent.length === 1) {
+					return new Promise((resolve) => {
+						lateRelease = resolve;
+					});
+				}
+				return Promise.resolve({ kind: 'accepted' });
+			},
+		});
+		queue.enqueue('a');
+		await settle();
+		clock.time += STALE_SEND_MS + 1;
+		expect(await queue.flush(10_000, false)).toBe(true); // recovered: 'a' sent again
+		lateRelease({ kind: 'rateLimited', retryAfterMs: 60_000 }); // the old loop answers now
+		await settle();
+		queue.enqueue('b');
+		expect(await queue.flush(10_000, false)).toBe(true); // not rate limited, not re-queued
+		expect(sent).toEqual(['a', 'a', 'b']);
+		expect(queue.size).toBe(0);
+	});
+
 	it('treats a throwing send as a retry', async () => {
 		const clock = new FakeClock();
 		let calls = 0;

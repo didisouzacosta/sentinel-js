@@ -1,5 +1,5 @@
 import type { SentinelOptions } from '../core/options.ts';
-import { activeSentinel, type SentinelApi } from '../core/sentinel.ts';
+import { activeSentinel, markCaptured, type SentinelApi } from '../core/sentinel.ts';
 import {
 	type ExecutionContextLike,
 	settleAfter,
@@ -93,6 +93,7 @@ function report(c: HonoContextLike, target: SentinelApi, error: unknown, header:
 			tags,
 			request: c.req.raw,
 		});
+		markCaptured(error);
 	}
 	settleAfter(
 		read(() => c.executionCtx),

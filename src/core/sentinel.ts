@@ -83,6 +83,21 @@ export function activeSentinel(): SentinelApi | null {
 	return started.at(-1) ?? null;
 }
 
+/**
+ * Errors already captured by a runtime layer (the Hono middleware), so an
+ * outer layer (`withSentinel`) that sees the same rethrown object skips it.
+ * Primitive throws cannot be tracked and may be captured by both.
+ */
+const captured = new WeakSet<object>();
+
+export function markCaptured(error: unknown): void {
+	if (typeof error === 'object' && error !== null) captured.add(error);
+}
+
+export function wasCaptured(error: unknown): boolean {
+	return typeof error === 'object' && error !== null && captured.has(error);
+}
+
 function defaultEventId(): string {
 	return crypto.randomUUID().replace(/-/g, '');
 }

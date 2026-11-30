@@ -103,6 +103,7 @@ describe('withSentinel', () => {
 	it('keeps other handler members reachable, with this bound to the handler', async () => {
 		class App {
 			#name = 'email handler';
+			mode = 'live';
 			fetch() {
 				return new Response(this.#name);
 			}
@@ -110,8 +111,11 @@ describe('withSentinel', () => {
 				return this.#name;
 			}
 		}
-		const worker = withSentinel({ dsn: DSN }, new App());
+		const app = new App();
+		const worker = withSentinel({ dsn: DSN }, app);
 		expect(worker.email()).toBe('email handler');
+		worker.mode = 'test'; // writes to existing members go through to the handler
+		expect(app.mode).toBe('test');
 		const response = await worker.fetch?.(new Request('https://a.example/'), {}, fakeCtx());
 		expect(await response?.text()).toBe('email handler');
 	});

@@ -124,6 +124,30 @@ describe('Hono middleware', () => {
 		expect(values).toEqual(['maintenance', 'plain string']);
 	});
 
+	it('is not captured twice when withSentinel wraps the same app', async () => {
+		const { withSentinel } = await import('../../src/runtime/cloudflare.ts');
+		const { fetch, requests } = fakeFetch();
+		const hono = new Hono();
+		hono.use('*', sentinel());
+		hono.get('/boom', () => {
+			throw new Error('once');
+		});
+		hono.onError((error) => {
+			throw error; // rethrown out of app.fetch, so the wrapper sees the same object
+		});
+		const worker = withSentinel({ dsn: DSN, fetch }, { fetch: hono.fetch });
+		const pending: Array<Promise<unknown>> = [];
+		await expect(
+			worker.fetch?.(
+				new Request('https://a.example/boom'),
+				{},
+				{ waitUntil: (p) => pending.push(p) },
+			),
+		).rejects.toThrow('once');
+		await Promise.all(pending);
+		expect(requests).toHaveLength(1);
+	});
+
 	it('does nothing when the SDK was never started and no start option is given', async () => {
 		const hono = new Hono();
 		hono.use('*', sentinel());

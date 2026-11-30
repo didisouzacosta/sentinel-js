@@ -240,7 +240,7 @@ app.use('*', sentinel());   // captura no onError, tags de rota/método/request_
 |---|---|
 | 0 — Repositório | ✅ 30/11/2026: pacote ESM sem dependências de runtime, TypeScript 7 com imports `.ts` reescritos no build, Biome, Vitest, testes de carga em Node, Deno e workerd, CI nos três; `AGENTS.md` da base compartilhada sem as ferramentas de Swift (ver `.ai/PROJECT_GUIDE.md`) |
 | 1 — Núcleo e Node | ✅ 30/11/2026: R1–R9 e R13; AC1 (unidade), AC2 (fixture byte a byte, aceita pelo servidor em `sentinel-js-contract.test.ts`) e AC3 em Node (exemplo contra um Sentinel local: erro tratado e crash viram issues com tags, usuário e `request` sem credenciais). Mudança em relação ao plano: os frames não levam `abs_path`, porque o caminho absoluto pode trazer a pasta do usuário (D7) |
-| 2 — Cloudflare, Hono e piloto | pendente |
+| 2 — Cloudflare, Hono e piloto | SDK ✅ 30/11/2026 (R11, R12; AC3 no Worker: exemplo no workerd contra um Sentinel local, com Hono e cron). Piloto na API do Tem Horário (AC4, AC5 e a avaliação da D18) em andamento |
 | 3 — Deno | pendente |
 | 4 — Publicação e guias | pendente |
 | 5 — Kaneo | pendente (opcional) |
