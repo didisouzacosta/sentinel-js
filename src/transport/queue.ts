@@ -156,6 +156,7 @@ export class DeliveryQueue<T> {
 		}
 		// Anything enqueued while sending goes after what stayed.
 		this.#items = [...kept, ...this.#items];
+		this.#trim();
 		const taken = waiting.length - kept.length;
 		if (taken > 0) this.#notifyIdle();
 		return taken;
