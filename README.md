@@ -2,7 +2,7 @@
 
 Our own JavaScript SDK for sending errors from browsers and server applications (Node, Deno and Cloudflare Workers) to [Sentinel](https://github.com/didisouzacosta/sentinel-lab). It has no dependency on any `@sentry/*` package, or on any other library. It is the JavaScript counterpart of [SentinelKit](https://github.com/didisouzacosta/sentinel-ios), the iOS SDK.
 
-> **Status: 0.2.0.** Browsers, Node, Deno, Cloudflare Workers and Hono work end to end against Sentinel. Bun should work through the Node entry but is not tested. Before 1.0, a minor version may change the API. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](https://github.com/didisouzacosta/sentinel-js/blob/main/docs/plano-sdk-js.md).
+> **Status: 0.2.1.** Browsers, Astro, Node, Deno, Cloudflare Workers and Hono work end to end against Sentinel. Bun should work through the Node entry but is not tested. Before 1.0, a minor version may change the API. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](https://github.com/didisouzacosta/sentinel-js/blob/main/docs/plano-sdk-js.md).
 
 ## Install
 
@@ -37,6 +37,55 @@ Call `start` once, as early as possible on each page load. It targets ES2022 bro
 - **Content Security Policy:** allow the Sentinel origin in `connect-src`, for example `connect-src 'self' https://sentinel.example.com`. `fetch` and `sendBeacon` both use `connect-src`.
 - **Consent:** by default events are sent right away (`consent: 'notRequired'`). Where you need the visitor's consent first, pass `consent: 'required'`: events wait in memory (the last 10) until `Sentinel.grantConsent()`, and `Sentinel.revokeConsent()` stops sending and drops what was waiting. Nothing is stored between page loads, so call `grantConsent()` on each load once your consent banner says yes.
 - **Size:** about 7.5 KiB gzip once bundled and minified; CI fails above 8 KiB (`npm run size`).
+
+## Astro (4+)
+
+The integration adds the browser SDK to every page:
+
+```js
+// astro.config.mjs
+import sentinel from '@didisouzacosta/sentinel/astro';
+import { defineConfig } from 'astro/config';
+
+export default defineConfig({
+  integrations: [
+    sentinel({
+      dsn: process.env.PUBLIC_SENTINEL_DSN, // read at build time; public, it can only send events
+      release: 'site@1.4.0',
+      environment: 'production',
+    }),
+  ],
+});
+```
+
+Astro does not load `.env` files into `process.env` for the config: set the variable in the build's environment (CI, `CLOUDFLARE_ENV` builds), or read `.env` with `loadEnv` from `vite`.
+
+Everything in the Browser section applies to the pages. The script is a module, so it starts after the HTML is parsed: an error an inline script throws before that is not seen. The options travel into the page as JSON, so functions (`beforeSend`, `fetch`) are refused: for those, skip the integration and call `Sentinel.start` from `/browser` in a script of your own. Without a DSN (a local build), nothing is added to the pages. The script is bundled with the site's own (no inline code, so no CSP hash), and the page can still import `Sentinel` from `/browser` to call `capture`, `setUser` or `grantConsent`: it is the same instance.
+
+Server routes run in the adapter's runtime. Add the middleware with that runtime's SDK:
+
+```ts
+// src/middleware.ts, Cloudflare adapter
+import { sentinelMiddleware } from '@didisouzacosta/sentinel/astro';
+import { Sentinel } from '@didisouzacosta/sentinel/cloudflare';
+import { env } from 'cloudflare:workers';
+
+export const onRequest = sentinelMiddleware({
+  sentinel: Sentinel,
+  start: () => ({ dsn: env.SENTINEL_DSN, release: 'site@1.4.0', environment: 'production' }),
+});
+```
+
+On the Node adapter, use `Sentinel` from `/node` and `process.env`. With other middleware, put Sentinel's first: `sequence(sentinelMiddleware(…), yours)`. It sees what the others throw, and it hands back a new `Response` for pages (to follow the body), so header changes a middleware makes before it, after `next()`, would land on the old one.
+
+- **What it captures**, as `error` with the route pattern (`/orders/[id]`, Astro 5+) and the method as tags and the request (allowlisted headers, masked URL):
+  - what a page's frontmatter, an endpoint or a later middleware throws. The error is thrown again, so Astro still answers with its error page;
+  - what a layout or component throws while the page streams (most of them render after Astro answered). Astro only logs those and cuts the page short; the middleware follows the page's body to catch them.
+- **The URL** is the one Astro builds, from its `site` and `security.allowedDomains` settings: without them the Node adapter reports `localhost`.
+- **Not seen:** errors Astro turns into a response itself, such as a bug inside an Action (`defineAction`): Astro answers 500 with its own JSON and keeps the error. Call `Sentinel.capture` in the action's handler for those. Prerendered pages run the middleware at build time and are skipped.
+- **Delivery on Workers:** the events go out through `waitUntil` (`locals.cfContext` on `@astrojs/cloudflare` 13+, `locals.runtime.ctx` before), so the response is not delayed. Astro streams pages, so the flush starts when the body ends: what a component rendered late captures itself still goes out.
+- **Starting:** `start` runs on the first request with its context, so it can read Worker bindings (`env` of `cloudflare:workers` on `@astrojs/cloudflare` 13+, `context.locals.runtime.env` before), and only once: if it throws or the DSN is missing, the SDK stays off until the next deploy and the site keeps serving. Without `sentinel`, the middleware reports to whichever SDK the app started.
+- **Source maps:** build with `vite.build.sourcemap: true` and upload the client maps for the same `release` (see the Sentinel guide). The integration reads nothing from them.
 
 ## Node (22+)
 

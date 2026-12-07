@@ -4,6 +4,20 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-07
+
+### Added
+
+- `@didisouzacosta/sentinel/astro`:
+  - `sentinel(options)`, an Astro integration that adds the browser SDK to every page (the options travel as JSON; functions are refused; nothing is added without a DSN; a legacy DSN secret is dropped before it reaches the page);
+  - `sentinelMiddleware({ sentinel, start })` for server routes:
+    - captures what a page, endpoint or later middleware throws, with the route pattern and method as tags, and throws it again;
+    - captures what a layout or component throws while the page streams (Astro only logs those), by following the page's body;
+    - sends through `waitUntil` on the Cloudflare adapter once the body ends;
+    - `start(context)` is tried once per isolate; prerendered pages are skipped;
+  - structural types only: the package still has no dependency on Astro.
+- `examples/astro` (Node adapter) and Playwright tests that build and serve it, in CI.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added
@@ -66,6 +80,7 @@ First release, on npm and JSR, under the MIT license.
 - Frames from modules loaded from a URL (`https://jsr.io/…`, `https://deno.land/…`) and from Deno's npm cache are not marked in app.
 - `flush(timeoutMs, { retryNow: false })`: sends only what may be sent now and settles as soon as the queue can only wait (used after each Worker request).
 
-[Unreleased]: https://github.com/didisouzacosta/sentinel-js/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/didisouzacosta/sentinel-js/compare/0.2.1...HEAD
+[0.2.1]: https://github.com/didisouzacosta/sentinel-js/compare/0.2.0...0.2.1
 [0.2.0]: https://github.com/didisouzacosta/sentinel-js/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/didisouzacosta/sentinel-js/releases/tag/0.1.0

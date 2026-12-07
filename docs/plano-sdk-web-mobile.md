@@ -44,7 +44,7 @@ O que **não** é SDK, e por isso fica fora da remoção (cada item tem uma deci
 | W9 | **React Native:** Expo e React Native puro, com Hermes. Captura erros de JavaScript (`ErrorUtils.setGlobalHandler`) e promessas rejeitadas. Um erro fatal derruba o app, então o evento é gravado num armazenamento que o app passa (interface com `getItem`/`setItem`, como `AsyncStorage` ou `expo-secure-store`) e enviado na próxima abertura. Crashes nativos (iOS/Android) ficam fora. |
 | W10 | **Testes de verdade em cada ambiente:** browser num Chromium real (Playwright), Astro num site de exemplo, React com React DOM real, React Native com o Hermes e um app Expo de exemplo. Playwright e as ferramentas de React/Expo entram como dependências de desenvolvimento O dono aprovou essas dependências em 07/12/2026. |
 | W11 | **Pilotos:** o site Astro do Tem Horário troca o `reportError` caseiro pelo `/astro` (fase 3). Para React Native não há app nosso hoje: o piloto é o app Expo de exemplo, até existir um app. |
-| W12 | **Versões:** `0.2.0` com browser e Astro, `0.3.0` com React, `0.4.0` com React Native. Cada uma é publicada no npm e no JSR pelo dono. |
+| W12 | **Versões:** `0.2.0` com browser e Astro, `0.3.0` com React, `0.4.0` com React Native. Cada uma é publicada no npm e no JSR pelo dono. Na prática o `0.2.0` saiu só com o browser (fase 2) e o Astro sai no `0.2.1` (fase 3), o que mantém o `0.3.0` para o React. |
 
 ## Requisitos
 
@@ -54,7 +54,7 @@ O que **não** é SDK, e por isso fica fora da remoção (cada item tem uma deci
   - a requisição vira o contexto da página (URL mascarada, `user-agent`), sem cookies;
   - `release` e `environment`; quadros com `in_app` pela origem da página;
   - funciona com CSP: o guia diz o `connect-src` necessário.
-- **B2 — Astro (`/astro`):** uma integração do Astro (`astro.config` → `integrations: [sentinel({ dsn })]`) que injeta o `/browser` nas páginas. As rotas de servidor usam a entrada do runtime delas (`/cloudflare` no adaptador do Cloudflare, `/node` no do Node).
+- **B2 — Astro (`/astro`):** uma integração do Astro (`astro.config` → `integrations: [sentinel({ dsn })]`) que injeta o `/browser` nas páginas. As rotas de servidor usam a entrada do runtime delas (`/cloudflare` no adaptador do Cloudflare, `/node` no do Node), com o `sentinelMiddleware` do `/astro`: captura o que a rota lança, com o padrão da rota e o método, e manda pelo `waitUntil` no Cloudflare.
 - **B3 — React (`/react`):**
   - handlers para o `createRoot` do React 19, com o `componentStack` no evento;
   - `<ErrorBoundary fallback={…}>` para React 18 e 19;
@@ -87,7 +87,7 @@ O que **não** é SDK, e por isso fica fora da remoção (cada item tem uma deci
 |---|---|---|
 | 1 — Remoção no Sentinel | PHP, Python, Android e "Outros" saem; notas do Sentry saem dos guias de servidor; testes de laboratório com SDKs do Sentry saem; exemplo do template no Sentinel JS | parte de C6 |
 | 2 — Browser | `/browser`, `examples/browser`, testes em Chromium; guia Browser do Sentinel troca para o SDK; `0.2.0` | C1, C5 (no painel) |
-| 3 — Astro | `/astro`, `examples/astro`; piloto no site do Tem Horário; guia Astro troca para o SDK | C2, resto de C6 |
+| 3 — Astro | `/astro`, `examples/astro`; piloto no site do Tem Horário; guia Astro troca para o SDK; `0.2.1` | C2, resto de C6 |
 | 4 — React | `/react`, `examples/react`; guia React novo no Sentinel; `0.3.0` | C3 |
 | 5 — Source maps no servidor | plano próprio (D18): o Sentinel aplica os source maps na ingestão, para agrupamento, MCP e Slack | C5 completo |
 | 6 — React Native | `/react-native`, app Expo de exemplo, guia novo no Sentinel; `0.4.0` | C4 |

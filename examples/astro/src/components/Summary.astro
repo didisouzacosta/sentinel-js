@@ -1,0 +1,6 @@
+---
+// Rendered while the page streams: Astro has already answered when this runs.
+const invoice = new Map<string, { customer: { name: string } }>().get('missing');
+const name = (invoice as { customer: { name: string } }).customer.name;
+---
+<p>Customer: {name}</p>

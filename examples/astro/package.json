@@ -1,0 +1,15 @@
+{
+	"name": "sentinel-astro-example",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "astro build",
+		"start": "node dist/server/entry.mjs",
+		"typecheck": "astro sync && tsc --noEmit"
+	},
+	"dependencies": {
+		"@astrojs/node": "11.1.15",
+		"@didisouzacosta/sentinel": "file:../..",
+		"astro": "7.4.14"
+	}
+}
