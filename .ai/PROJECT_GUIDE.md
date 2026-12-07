@@ -27,7 +27,7 @@ escopo explícito.
   - Cloudflare Workers com `compatibility_date` atual e sem `nodejs_compat`.
 - Projeto: um pacote npm na raiz (`package.json`, ESM, `"private": true` até a fase 4).
 - Entradas: `.` (`src/index.ts`, só tipos e identidade), `./node`, `./deno`, `./cloudflare`,
-  `./hono`, `./browser` e `./astro` (`src/runtime/`).
+  `./hono`, `./browser`, `./astro` e `./react` (`src/runtime/`).
 - Linguagem e versão:
   - TypeScript 7 (`tsc`), `strict`, `noUncheckedIndexedAccess` e `exactOptionalPropertyTypes`;
   - imports relativos com extensão `.ts` (`allowImportingTsExtensions`), que o build reescreve para
@@ -88,9 +88,11 @@ usa começa.
   - `src/stack/`: parser de stack V8 e `in_app`.
 - Infraestrutura: `src/transport/`, com transporte por `fetch`, mapeamento das respostas,
   `Retry-After` e fila em memória com backoff.
-- Runtimes: `src/runtime/node.ts`, `deno.ts`, `cloudflare.ts`, `hono.ts`, `browser.ts` e `astro.ts`,
-  os únicos arquivos que podem tocar `process`, `Deno`, `ExecutionContext`, `window`, Hono ou Astro
-  (Hono e Astro só por tipos estruturais, sem dependência).
+- Runtimes: `src/runtime/node.ts`, `deno.ts`, `cloudflare.ts`, `hono.ts`, `browser.ts`, `astro.ts` e
+  `react.ts`, os únicos arquivos que podem tocar `process`, `Deno`, `ExecutionContext`, `window`,
+  Hono, Astro ou React (Hono e Astro só por tipos estruturais, sem dependência). O `react.ts` é o
+  único que importa um pacote: `react`, dependência *peer* opcional (W5); no JSR, pelo `imports` do
+  `jsr.json` (`npm:react@*`, porque o Deno não aceita `>=` no especificador).
 - Identidade: `src/version.ts`, com `SDK_NAME = 'sentinel.javascript'` e `SDK_VERSION` igual ao
   `package.json`, o que é conferido por teste.
 - Testes:
@@ -163,6 +165,10 @@ usa começa.
   roda `test/browser/*.pw.ts`, com um servidor de páginas e uma ingestão falsa em outra origem).
 - Astro: `npm ci --prefix examples/astro` uma vez; `test/browser/astro.pw.ts` constrói e serve o exemplo
   (adaptador do Node) contra a ingestão falsa. Sem o exemplo instalado, o teste é pulado fora do CI.
+- React: `test/browser/react.pw.ts` empacota `test/browser/react/app.ts` com esbuild duas vezes, com o
+  React 19 da raiz e com o React 18 de `test/browser/react18` (`npm ci --prefix test/browser/react18`
+  uma vez; sem ele, os testes do 18 são pulados fora do CI). O `examples/react` (Vite) só é
+  conferido por tipos e build no CI.
   Instale o navegador uma vez com `npx playwright install --only-shell chromium`.
 - Tamanho: `npm run size` (gzip de `/browser` empacotado com esbuild; falha acima de 8 KiB).
 - Tipos: `npm run typecheck`, que roda três projetos:

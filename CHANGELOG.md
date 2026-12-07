@@ -4,6 +4,22 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- `@didisouzacosta/sentinel/react` (React 18+):
+  - `rootErrorHandlers(options)` for React 19's `createRoot` and `hydrateRoot`: uncaught errors (`handled: false`), errors boundaries caught (`handled: true`) and recoverable errors (`warning`), each with the component stack in `contexts.react`; afterwards React's default (`reportError` or the console), or the app's own callback with the event id;
+  - `<ErrorBoundary>` for React 18 and 19: sends what it catches with its `tags`; `fallback` as a node or a function of `{ error, eventId, resetError }`; `onError` and `onReset`;
+  - component stacks lose the query and fragment of script URLs and are cut at 8 KiB;
+  - React is an optional peer dependency (`react >= 18`), imported by this entry only.
+- `examples/react` (Vite, React 19), and Playwright tests with React DOM 19 and 18 in Chromium, in CI.
+
+### Changed
+
+- The runtime hooks for errors nobody caught (the page's `error` event, Node's `uncaughtException`, Deno's `error`) skip an error a framework layer already captured (React's root handlers, the Hono or Astro middleware), so it is sent once.
+- `typesVersions` now also maps `/astro` and `/react`, for TypeScript setups without `exports` support.
+
 ## [0.2.1] - 2026-12-07
 
 ### Added

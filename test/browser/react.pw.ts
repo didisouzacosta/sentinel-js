@@ -126,7 +126,10 @@ for (const version of ['19', '18'] as const) {
 			await expect(page.locator('#app')).toBeEmpty();
 			const event = await onlyEvent(page);
 			const [exception] = event.exception?.values ?? [];
-			expect(exception).toMatchObject({ value: 'Nobody caught this', mechanism: { handled: false } });
+			expect(exception).toMatchObject({
+				value: 'Nobody caught this',
+				mechanism: { handled: false },
+			});
 			if (version === '19') {
 				// React 19's root handler: the component stack comes along.
 				expect(exception?.mechanism).toMatchObject({ type: 'react.uncaught' });
@@ -157,7 +160,9 @@ for (const version of ['19', '18'] as const) {
 	});
 }
 
-test('React 19: a hydration mismatch React recovered from is sent as a warning', async ({ page }) => {
+test('React 19: a hydration mismatch React recovered from is sent as a warning', async ({
+	page,
+}) => {
 	await open(page, '19');
 	await page.evaluate(() => {
 		(window as unknown as { app: { hydrateMismatch(): void } }).app.hydrateMismatch();

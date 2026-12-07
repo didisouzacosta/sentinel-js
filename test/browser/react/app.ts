@@ -11,19 +11,31 @@ import { ErrorBoundary, rootErrorHandlers } from '../../../src/runtime/react.ts'
 function Cart(): ReactNode {
 	const [broken, setBroken] = useState(false);
 	if (broken) throw new RangeError('Quantity out of range');
-	return h('button', { id: 'crash-cart', onClick: () => setBroken(true) }, 'Break the cart');
+	return h(
+		'button',
+		{ type: 'button', id: 'crash-cart', onClick: () => setBroken(true) },
+		'Break the cart',
+	);
 }
 
 function Widget(): ReactNode {
 	const [broken, setBroken] = useState(false);
 	if (broken) throw new TypeError('Widget lost its data');
-	return h('button', { id: 'crash-widget', onClick: () => setBroken(true) }, 'Break the widget');
+	return h(
+		'button',
+		{ type: 'button', id: 'crash-widget', onClick: () => setBroken(true) },
+		'Break the widget',
+	);
 }
 
 function Exploding(): ReactNode {
 	const [broken, setBroken] = useState(false);
 	if (broken) throw new Error('Nobody caught this');
-	return h('button', { id: 'crash-root', onClick: () => setBroken(true) }, 'Break the page');
+	return h(
+		'button',
+		{ type: 'button', id: 'crash-root', onClick: () => setBroken(true) },
+		'Break the page',
+	);
 }
 
 /** A boundary of the app's own, not Sentinel's. */
@@ -33,7 +45,9 @@ class PlainBoundary extends Component<{ children: ReactNode }, { failed: boolean
 		return { failed: true };
 	}
 	override render(): ReactNode {
-		return this.state.failed ? h('p', { id: 'plain-fallback' }, 'Widget unavailable') : this.props.children;
+		return this.state.failed
+			? h('p', { id: 'plain-fallback' }, 'Widget unavailable')
+			: this.props.children;
 	}
 }
 
@@ -51,7 +65,7 @@ function App(): ReactNode {
 						{ id: 'fallback' },
 						h('p', null, 'Sorry, the cart broke.'),
 						h('code', { id: 'event-id' }, eventId),
-						h('button', { id: 'retry', onClick: resetError }, 'Try again'),
+						h('button', { type: 'button', id: 'retry', onClick: resetError }, 'Try again'),
 					),
 			},
 			h(Cart),
