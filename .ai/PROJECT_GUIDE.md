@@ -91,8 +91,10 @@ usa começa.
 - Runtimes: `src/runtime/node.ts`, `deno.ts`, `cloudflare.ts`, `hono.ts`, `browser.ts`, `astro.ts` e
   `react.ts`, os únicos arquivos que podem tocar `process`, `Deno`, `ExecutionContext`, `window`,
   Hono, Astro ou React (Hono e Astro só por tipos estruturais, sem dependência). O `react.ts` é o
-  único que importa um pacote: `react`, dependência *peer* opcional (W5); no JSR, pelo `imports` do
-  `jsr.json` (`npm:react@*`, porque o Deno não aceita `>=` no especificador).
+  único que importa um pacote: `react`, dependência *peer* opcional (W5). No JSR o `imports` do
+  `jsr.json` fixa `npm:react@^19`: o especificador do Deno não aceita `>=18` nem `^18 || ^19`, e `*`
+  falha no `deno publish` sem `package.json` (`missing-constraint`). App Deno com React 18 usa o
+  pacote do npm (`npm:@didisouzacosta/sentinel`).
 - Identidade: `src/version.ts`, com `SDK_NAME = 'sentinel.javascript'` e `SDK_VERSION` igual ao
   `package.json`, o que é conferido por teste.
 - Testes:

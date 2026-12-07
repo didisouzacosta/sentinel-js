@@ -115,7 +115,9 @@ createRoot(document.getElementById('root')!, rootErrorHandlers()).render(<App />
 - **The component stack** goes in the event's `contexts.react.componentStack`, with the React version. Script URLs lose their query and fragment, like stack frames; very deep trees are cut at 8 KiB.
 - **One event per error:** an error the root handler and a boundary both see, or that `reportError` brings back to the page's error handler, is sent once. A Sentinel boundary keeps its errors (with its tags); the root handler leaves them to it. The same error object thrown again later (a cached error after `resetError`) is a new event.
 - **React 18** only has `onRecoverableError` among the root options, so `rootErrorHandlers()` there sends recoverable errors only. Errors nobody caught reach the page's error handler (captured by the browser SDK, without the component stack), and errors other boundaries catch are not reported. Wrap the parts you care about in `<ErrorBoundary>`.
-- **React itself is an optional peer** (`react >= 18`): only this entry imports it, and apps that do not use React do not need it.
+- **Development builds:** React 18's development build renders a failing component again on purpose and reports each attempt as a page error, so in development the browser SDK also sends those as `onerror` events (two or three per error). Production builds, and React 19 in development, send one event per error. In development the handlers also log less than React does (no "The above error occurred in…" hint).
+- **Thrown non-objects** (`throw 'oops'`) cannot be recognized when they come back, so the root handler and the page's error handler may each send one.
+- **React itself is an optional peer** (`react >= 18`): only this entry imports it, and apps that do not use React do not need it. On JSR the entry imports `npm:react@^19` (Deno specifiers cannot say "18 or 19"); a Deno app on React 18 should import `npm:@didisouzacosta/sentinel/react` instead.
 
 See [`examples/react`](examples/react) (Vite, React 19).
 

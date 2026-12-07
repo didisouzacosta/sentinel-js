@@ -8,9 +8,10 @@
 		<div id="app"></div>
 		<div id="hydrate"></div>
 		<script type="module">
-			// ?react=19 or ?react=18: the same app, bundled with each React (react.pw.ts).
-			const version = new URLSearchParams(location.search).get('react') === '18' ? '18' : '19';
-			import(`/.build/react${version}.js`);
+			// ?react=19, 18 or 18-dev: the same app, bundled with each React (react.pw.ts).
+			const wanted = new URLSearchParams(location.search).get('react');
+			const build = ['18', '18-dev', '19-dev'].includes(wanted) ? wanted : '19';
+			import(`/.build/react${build}.js`);
 		</script>
 	</body>
 </html>

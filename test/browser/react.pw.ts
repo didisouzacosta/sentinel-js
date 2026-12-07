@@ -9,7 +9,7 @@ import { parseEnvelope, type Servers, startServers } from './support/server.ts';
  * C3: the /react entry in React DOM, in a real Chromium. The same app
  * (test/browser/react/app.ts) is bundled with React 19 (the root's) and with
  * React 18 (test/browser/react18, `npm ci --prefix test/browser/react18`),
- * as production builds.
+ * as production builds, plus development builds for what differs there.
  */
 
 const HERE = import.meta.dirname;
@@ -30,16 +30,19 @@ function fromFolder(folder: string): Plugin {
 	};
 }
 
-async function bundle(version: '19' | '18'): Promise<void> {
+type Build = '19' | '18' | '19-dev' | '18-dev';
+
+async function bundle(name: Build): Promise<void> {
+	const dev = name.endsWith('-dev');
 	await build({
 		entryPoints: [join(HERE, 'react', 'app.ts')],
-		outfile: join(OUT, `react${version}.js`),
+		outfile: join(OUT, `react${name}.js`),
 		bundle: true,
 		format: 'esm',
 		platform: 'browser',
 		target: 'es2022',
-		define: { 'process.env.NODE_ENV': '"production"' },
-		plugins: version === '18' ? [fromFolder(REACT18)] : [],
+		define: { 'process.env.NODE_ENV': dev ? '"development"' : '"production"' },
+		plugins: name.startsWith('18') ? [fromFolder(REACT18)] : [],
 		logLevel: 'silent',
 	});
 }
@@ -48,7 +51,8 @@ let servers: Servers;
 
 test.beforeAll(async () => {
 	mkdirSync(OUT, { recursive: true });
-	await Promise.all([bundle('19'), react18Installed ? bundle('18') : Promise.resolve()]);
+	const builds: Build[] = react18Installed ? ['19', '19-dev', '18', '18-dev'] : ['19', '19-dev'];
+	await Promise.all(builds.map(bundle));
 	servers = await startServers();
 });
 test.afterAll(async () => {
@@ -76,7 +80,7 @@ async function onlyEvent(page: Page): Promise<Event> {
 	return events()[0] as Event;
 }
 
-async function open(page: Page, version: '19' | '18'): Promise<void> {
+async function open(page: Page, version: Build): Promise<void> {
 	// Uncaught errors also reach the console: they are expected here.
 	page.on('pageerror', () => {});
 	await page.goto(`${servers.pageOrigin}/react/index.html?react=${version}`);
@@ -172,5 +176,46 @@ test('React 19: a hydration mismatch React recovered from is sent as a warning',
 	expect(event.level).toBe('warning');
 	expect(event.exception?.values[0]).toMatchObject({
 		mechanism: { type: 'react.recoverable', handled: true },
+	});
+});
+
+/**
+ * Development builds. React 19 dev sends what production sends. React 18 dev
+ * renders a failing component again on purpose and reports each attempt (a new
+ * error object each time) as a page error, so the page's error handler sends
+ * extra `onerror` events there; the README says so.
+ */
+test.describe('development builds', () => {
+	const kinds = (list: Event[]) =>
+		list.map((event) => (event.exception?.values[0]?.mechanism as { type?: string })?.type).sort();
+
+	test('React 19-dev: an error nobody caught is sent once', async ({ page }) => {
+		await open(page, '19-dev');
+		await page.click('#crash-root');
+		await expect(page.locator('#app')).toBeEmpty();
+		expect(kinds([await onlyEvent(page)])).toEqual(['react.uncaught']);
+	});
+
+	test('React 19-dev: a Sentinel boundary sends one event', async ({ page }) => {
+		await open(page, '19-dev');
+		await page.click('#crash-cart');
+		await expect(page.locator('#fallback')).toBeVisible();
+		expect(kinds([await onlyEvent(page)])).toEqual(['react.errorboundary']);
+	});
+
+	test('React 18-dev: the boundary event arrives next to the replayed page errors', async ({
+		page,
+	}) => {
+		test.skip(!react18Installed && !process.env.CI, 'React 18 missing');
+		await open(page, '18-dev');
+		await page.click('#crash-cart');
+		await expect(page.locator('#fallback')).toBeVisible();
+		await expect
+			.poll(() => kinds(events()).includes('react.errorboundary'), { timeout: 5_000 })
+			.toBe(true);
+		await page.waitForTimeout(400);
+		const others = kinds(events()).filter((kind) => kind !== 'react.errorboundary');
+		expect(kinds(events()).filter((kind) => kind === 'react.errorboundary')).toHaveLength(1);
+		expect(others.every((kind) => kind === 'onerror')).toBe(true);
 	});
 });

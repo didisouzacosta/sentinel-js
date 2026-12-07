@@ -13,7 +13,7 @@
 		"./react": "./src/runtime/react.ts"
 	},
 	"imports": {
-		"react": "npm:react@*"
+		"react": "npm:react@^19"
 	},
 	"publish": {
 		"include": ["src", "README.md", "LICENSE", "CHANGELOG.md"]
