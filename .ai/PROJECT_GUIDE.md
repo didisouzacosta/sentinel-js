@@ -26,8 +26,8 @@ escopo explícito.
   - Deno 2+;
   - Cloudflare Workers com `compatibility_date` atual e sem `nodejs_compat`.
 - Projeto: um pacote npm na raiz (`package.json`, ESM, `"private": true` até a fase 4).
-- Entradas: `.` (`src/index.ts`, só tipos e identidade), `./node`, `./deno`, `./cloudflare` e
-  `./hono` (`src/runtime/`).
+- Entradas: `.` (`src/index.ts`, só tipos e identidade), `./node`, `./deno`, `./cloudflare`,
+  `./hono`, `./browser` e `./astro` (`src/runtime/`).
 - Linguagem e versão:
   - TypeScript 7 (`tsc`), `strict`, `noUncheckedIndexedAccess` e `exactOptionalPropertyTypes`;
   - imports relativos com extensão `.ts` (`allowImportingTsExtensions`), que o build reescreve para
@@ -88,8 +88,9 @@ usa começa.
   - `src/stack/`: parser de stack V8 e `in_app`.
 - Infraestrutura: `src/transport/`, com transporte por `fetch`, mapeamento das respostas,
   `Retry-After` e fila em memória com backoff.
-- Runtimes: `src/runtime/node.ts`, `deno.ts`, `cloudflare.ts` e `hono.ts`, as únicas pastas que
-  podem tocar `process`, `Deno`, `ExecutionContext` ou Hono.
+- Runtimes: `src/runtime/node.ts`, `deno.ts`, `cloudflare.ts`, `hono.ts`, `browser.ts` e `astro.ts`,
+  os únicos arquivos que podem tocar `process`, `Deno`, `ExecutionContext`, `window`, Hono ou Astro
+  (Hono e Astro só por tipos estruturais, sem dependência).
 - Identidade: `src/version.ts`, com `SDK_NAME = 'sentinel.javascript'` e `SDK_VERSION` igual ao
   `package.json`, o que é conferido por teste.
 - Testes:
@@ -160,6 +161,8 @@ usa começa.
   `deno check test/runtime/deno.test.ts`.
 - Browser: `npm run build && npm run test:browser` (Playwright, Chromium real; `playwright.config.ts`
   roda `test/browser/*.pw.ts`, com um servidor de páginas e uma ingestão falsa em outra origem).
+- Astro: `npm ci --prefix examples/astro` uma vez; `test/browser/astro.pw.ts` constrói e serve o exemplo
+  (adaptador do Node) contra a ingestão falsa. Sem o exemplo instalado, o teste é pulado fora do CI.
   Instale o navegador uma vez com `npx playwright install --only-shell chromium`.
 - Tamanho: `npm run size` (gzip de `/browser` empacotado com esbuild; falha acima de 8 KiB).
 - Tipos: `npm run typecheck`, que roda três projetos:

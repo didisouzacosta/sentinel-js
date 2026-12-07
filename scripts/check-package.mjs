@@ -53,7 +53,7 @@ try {
 		if (installed[field] && Object.keys(installed[field]).length) fail(`the package has ${field}`);
 	}
 
-	// Node: the Node, Workers (web APIs only), Hono and browser entries, and the root.
+	// Node: the Node, Workers (web APIs only), Hono, browser and Astro entries, and the root.
 	writeFileSync(
 		join(work, 'node.mjs'),
 		`import * as root from '@didisouzacosta/sentinel';
@@ -63,6 +63,9 @@ import { sentinel } from '@didisouzacosta/sentinel/hono';
 // The browser entry must import without a window (server-side rendering).
 import { Sentinel as BrowserSentinel } from '@didisouzacosta/sentinel/browser';
 if (typeof BrowserSentinel.start !== 'function') throw new Error('browser exports');
+// The Astro entry runs in astro.config (Node) and in server middleware.
+import astro, { sentinelMiddleware } from '@didisouzacosta/sentinel/astro';
+if (typeof astro !== 'function' || typeof sentinelMiddleware !== 'function') throw new Error('astro exports');
 if (root.SDK_VERSION !== ${JSON.stringify(installed.version)}) throw new Error('SDK_VERSION');
 if (typeof NodeSentinel.start !== 'function' || typeof withSentinel !== 'function' || typeof sentinel !== 'function') throw new Error('exports');
 console.log('node ok');

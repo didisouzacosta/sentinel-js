@@ -87,7 +87,7 @@ jobs:
       - run: npm run test:workerd
 
   browser:
-    name: Browser (Chromium) and size
+    name: Browser and Astro (Chromium), size
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -98,5 +98,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run build
+      - run: npm ci --prefix examples/astro --no-audit --no-fund
+      - name: Typecheck the Astro example against Astro's types
+        working-directory: examples/astro
+        run: npx astro sync && ../../node_modules/.bin/tsc --noEmit -p .
       - run: npm run test:browser
       - run: npm run size

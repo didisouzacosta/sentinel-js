@@ -1,0 +1,7 @@
+---
+const orders = new Map<string, { total: number }>();
+// A server-side bug: the page reads a field of an order it never found.
+const order = orders.get(Astro.params.id ?? '') as { total: number };
+if (order.total < 0) return Astro.redirect('/');
+---
+<p>Order {Astro.params.id}</p>

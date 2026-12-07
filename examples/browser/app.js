@@ -15,7 +15,7 @@ const dsn = new URLSearchParams(location.search).get('dsn') ?? undefined;
 
 const started = Sentinel.start({
 	dsn,
-	release: 'sentinel-js-example@0.2.0',
+	release: 'sentinel-js-example@0.2.1',
 	environment: 'example',
 });
 status.textContent = started
