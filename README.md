@@ -1,17 +1,42 @@
 # Sentinel JS
 
-Our own JavaScript SDK for sending errors from server applications (Node, Deno and Cloudflare Workers) to [Sentinel](https://github.com/didisouzacosta/sentinel-lab). It has no dependency on any `@sentry/*` package, or on any other library. It is the server-side counterpart of [SentinelKit](https://github.com/didisouzacosta/sentinel-ios), the iOS SDK.
+Our own JavaScript SDK for sending errors from browsers and server applications (Node, Deno and Cloudflare Workers) to [Sentinel](https://github.com/didisouzacosta/sentinel-lab). It has no dependency on any `@sentry/*` package, or on any other library. It is the JavaScript counterpart of [SentinelKit](https://github.com/didisouzacosta/sentinel-ios), the iOS SDK.
 
-> **Status: 0.1.0.** Node, Deno, Cloudflare Workers and Hono work end to end against Sentinel. Bun should work through the Node entry but is not tested. Before 1.0, a minor version may change the API. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](https://github.com/didisouzacosta/sentinel-js/blob/main/docs/plano-sdk-js.md).
+> **Status: 0.2.0.** Browsers, Node, Deno, Cloudflare Workers and Hono work end to end against Sentinel. Bun should work through the Node entry but is not tested. Before 1.0, a minor version may change the API. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](https://github.com/didisouzacosta/sentinel-js/blob/main/docs/plano-sdk-js.md).
 
 ## Install
 
 ```bash
-npm install @didisouzacosta/sentinel     # Node, Bun, Cloudflare Workers
+npm install @didisouzacosta/sentinel     # browsers, Node, Bun, Cloudflare Workers
 deno add jsr:@didisouzacosta/sentinel    # Deno (or npm:@didisouzacosta/sentinel)
 ```
 
-No dependencies. Each runtime has its own entry: `/node`, `/deno`, `/cloudflare` and `/hono`. Sentinel shows the DSN under Project settings → Client keys.
+No dependencies. Each runtime has its own entry: `/browser`, `/node`, `/deno`, `/cloudflare` and `/hono`. Sentinel shows the DSN under Project settings → Client keys.
+
+## Browser
+
+```ts
+import { Sentinel } from '@didisouzacosta/sentinel/browser';
+
+Sentinel.start({
+  dsn: import.meta.env.VITE_SENTINEL_DSN, // public: it can only send events
+  release: 'web@2.3.0', // the release you upload source maps for
+  environment: 'production',
+});
+
+Sentinel.capture(error, { tags: { flow: 'checkout' } });
+```
+
+Call `start` once, as early as possible on each page load. It targets ES2022 browsers (Chrome and Edge 94+, Firefox 93+, Safari 15.4+) and is tested in Chromium; `keepalive` needs Firefox 133+, and older browsers send without it. Importing the module reads no browser global, so it is safe in server-side rendering; call `start` only in the browser (use `/node` or `/cloudflare` on the server).
+
+- **Errors nobody catches:** `error` and `unhandledrejection` on `window` are captured as `error` (the page keeps running). Nothing is prevented: the browser console still shows them. A cross-origin `Script error.` with no details is skipped; add `crossorigin` to the `<script>` tag (and CORS on its server) to see those errors.
+- **The page is the request:** each event carries the page URL (fragment removed, secret-looking query values masked) and the user-agent. Never cookies, `localStorage` or form contents.
+- **Stack frames** keep the script's full URL without query or fragment, which is the `file_url` Sentinel looks up source maps by. Frames from the page's own origin are in app; other origins (CDNs, extensions) and `/node_modules/` are not. Chrome, Firefox and Safari stacks are parsed.
+- **Breadcrumbs (automatic, both on by default):** history navigation (`pushState`, `replaceState`, back and forward, hash changes) with masked URLs, and **failed** `fetch` calls only (status 400+ or a network error: method, masked URL, status). Never the console, clicks or typed text. Turn them off with `breadcrumbs: { navigation: false, fetch: false }`.
+- **Delivery:** a CORS "simple" request (`text/plain`, no custom header, no preflight, `credentials: 'omit'`), with `keepalive` for bodies up to 60 kB. When the page is closed (`pagehide`), what is still waiting, including events in a retry backoff, goes out as `keepalive` fetches without cookies. When it only turns hidden (a tab switch), only what may be sent now goes; events in a backoff stay for the retry. Nothing is sent early during a rate limit (429). These exit sends are not retried: an answer that arrives after the page is gone cannot be acted on. Browsers whose fetch has no `keepalive` (Firefox before 133) use `navigator.sendBeacon` instead, which carries whatever cookies the browser holds for the Sentinel origin; Sentinel's ingestion ignores them.
+- **Content Security Policy:** allow the Sentinel origin in `connect-src`, for example `connect-src 'self' https://sentinel.example.com`. `fetch` and `sendBeacon` both use `connect-src`.
+- **Consent:** by default events are sent right away (`consent: 'notRequired'`). Where you need the visitor's consent first, pass `consent: 'required'`: events wait in memory (the last 10) until `Sentinel.grantConsent()`, and `Sentinel.revokeConsent()` stops sending and drops what was waiting. Nothing is stored between page loads, so call `grantConsent()` on each load once your consent banner says yes.
+- **Size:** about 7.5 KiB gzip once bundled and minified; CI fails above 8 KiB (`npm run size`).
 
 ## Node (22+)
 
@@ -50,7 +75,7 @@ await Sentinel.flush(2000); // optional: wait for delivery
 - **Privacy by default:**
   - no request body, no client IP;
   - request headers are an **allowlist** (`accept*`, `cache-control`, `content-*`, `host`, `origin`, `referer`, `user-agent`, `x-request-id`, `x-correlation-id`, `cf-ray`, `x-forwarded-proto`, `x-forwarded-host`). Everything else is dropped: `Authorization`, cookies, API keys, every client-IP header;
-  - secret-looking query values (token, key, secret, password, auth, signature, session, jwt…) are masked in the URL and in `Referer`/`Origin`;
+  - secret-looking query values (token, key, secret, password, auth, signature, session, jwt…, and the one-time `code`, `otp`, `ticket` and `nonce` of sign-in callbacks) are masked in the URL and in `Referer`/`Origin`;
   - file paths: under the working directory they become relative; under the home directory they start with `~`; there is never an `abs_path`;
   - `beforeSend` can change or drop any event; add the headers you need there.
 - **Per-request context:** pass `{ tags, user, request, contexts, fingerprint, level }` as the second argument of `capture`. The shared scope (`setTag`, `setUser`) is for things that hold for the whole process.
@@ -136,6 +161,8 @@ npm install
 npm test              # unit tests (Node)
 npm run test:workerd  # runtime suite inside workerd (Cloudflare Workers)
 npm run test:deno     # runtime suite in Deno (needs Deno 2)
+npm run test:browser  # /browser in a real Chromium (Playwright; run npm run build first)
+npm run size          # gzip size of /browser, with its limit
 npm run typecheck
 npm run lint          # Biome
 npm run build         # dist/ (ESM + .d.ts)
@@ -145,7 +172,7 @@ npm run check:package # AC6: packs the tarball and imports every entry in Node a
 **Releasing** (the owner, with their own npm and JSR accounts):
 
 1. Move the `[Unreleased]` notes in `CHANGELOG.md` under the new version, and set the same version in `package.json`, `jsr.json` and `src/version.ts` (a test checks they match).
-2. Merge, then tag the merge commit with the bare version (`0.1.0`, no `v`).
+2. Merge, then tag the merge commit with the bare version (`0.2.0`, no `v`).
 3. `npm publish` (runs lint, typecheck and tests first) and `deno publish`.
 
 Agent rules come from the shared base in `.ai/shared` (git submodule; clone with `--recurse-submodules`). The project's guide is in `.ai/PROJECT_GUIDE.md`.

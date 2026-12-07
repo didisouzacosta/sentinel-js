@@ -131,6 +131,37 @@ export class DeliveryQueue<T> {
 		});
 	}
 
+	/**
+	 * Hands each waiting item, oldest first, to `trySend`, which must answer
+	 * at once (the browser, as the page hides or closes). Items it takes leave
+	 * the queue; items it refuses (too big, over the browser's quota) stay, in
+	 * order, and the rest are still tried. Nothing goes during a rate limit.
+	 * `ignoreBackoff` (the page is closing, there is no later) also sends
+	 * during a network backoff. The item in flight is left to its own
+	 * (`keepalive`) request. Returns how many were taken.
+	 */
+	drainSync(trySend: (item: T) => boolean, ignoreBackoff = true): number {
+		if (this.#blockedFor(ignoreBackoff) > 0) return 0;
+		const waiting = this.#items;
+		this.#items = [];
+		const kept: T[] = [];
+		for (const item of waiting) {
+			let accepted = false;
+			try {
+				accepted = trySend(item);
+			} catch {
+				accepted = false;
+			}
+			if (!accepted) kept.push(item);
+		}
+		// Anything enqueued while sending goes after what stayed.
+		this.#items = [...kept, ...this.#items];
+		this.#trim();
+		const taken = waiting.length - kept.length;
+		if (taken > 0) this.#notifyIdle();
+		return taken;
+	}
+
 	/** Drops everything and stops retrying (used by `Sentinel.close`). A send in flight is not retried. */
 	clear(): void {
 		this.#items = [];

@@ -31,16 +31,23 @@ export function stableStringify(value: unknown): string {
 
 /**
  * One event as an envelope: envelope header, item header (`length` in UTF-8
- * bytes), payload, joined by `\n`. No DSN in the header: the request carries
- * the key in `X-Sentry-Auth`.
+ * bytes), payload, joined by `\n`. Servers send no DSN in the header (the
+ * request carries the key in `X-Sentry-Auth`); browsers pass `dsn`, because a
+ * request with no custom header (and `sendBeacon`) can carry it only there.
  */
-export function encodeEnvelope(event: SentinelEvent, sentAt: Date): string {
-	return envelopeFromPayload(event, stableStringify(event), sentAt);
+export function encodeEnvelope(event: SentinelEvent, sentAt: Date, dsn?: string): string {
+	return envelopeFromPayload(event, stableStringify(event), sentAt, dsn);
 }
 
 /** Builds the envelope around a payload already encoded with `stableStringify` (done once, at capture). */
-export function envelopeFromPayload(event: SentinelEvent, payload: string, sentAt: Date): string {
+export function envelopeFromPayload(
+	event: SentinelEvent,
+	payload: string,
+	sentAt: Date,
+	dsn?: string,
+): string {
 	const header = stableStringify({
+		...(dsn ? { dsn } : {}),
 		event_id: event.event_id,
 		sdk: event.sdk,
 		sent_at: sentAt.toISOString(),

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSentinel, type RuntimeAdapter, type RuntimeHooks } from '../../src/core/sentinel.ts';
+import { SDK_VERSION } from '../../src/version.ts';
 import { eventOf, FakeClock, fakeFetch, settle } from '../support/fakes.ts';
 
 const DSN = 'https://pubkey@sentinel.example.com/4';
@@ -58,7 +59,7 @@ describe('Sentinel facade', () => {
 			level: 'error',
 			release: 'api@1.4.0',
 			environment: 'staging',
-			sdk: { name: 'sentinel.javascript', version: '0.1.0' },
+			sdk: { name: 'sentinel.javascript', version: SDK_VERSION },
 			tags: { route: '/orders' },
 			user: { id: 'business_123' },
 			contexts: { runtime: { name: 'node', version: '22.0.0' } },

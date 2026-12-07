@@ -1,24 +1,32 @@
 import { parseDsn } from '../envelope/dsn.ts';
 import type { Level, Mechanism } from '../model/event.ts';
-import type { FilenameNormalizer } from '../stack/parse.ts';
+import type { FilenameNormalizer, InAppRule } from '../stack/parse.ts';
 import { type Clock, systemClock } from '../transport/queue.ts';
-import type { FetchLike } from '../transport/transport.ts';
+import type { FetchLike, RequestMode } from '../transport/transport.ts';
 import { Client } from './client.ts';
 import { type CaptureContext, isMessageInput, type SentinelOptions } from './options.ts';
+import type { RequestInput } from './privacy.ts';
 import { type BreadcrumbInput, type Primitive, Scope } from './scope.ts';
 import { createWarner } from './warn.ts';
 
 export const DEFAULT_FLUSH_MS = 2000;
 
-/** What a runtime entry (`/node`, `/deno`, `/cloudflare`) plugs into the shared facade. */
-export interface RuntimeAdapter {
+/** What a runtime entry (`/node`, `/deno`, `/cloudflare`, `/browser`) plugs into the shared facade. */
+export interface RuntimeAdapter<O extends SentinelOptions = SentinelOptions> {
 	/** Event `platform`: `node` or `javascript`. */
 	platform: string;
 	/** `runtime` and `os` contexts added to every event. */
 	contexts: () => Record<string, Record<string, unknown>>;
 	normalizeFilename?: FilenameNormalizer;
+	inApp?: InAppRule;
+	/** Request context for events captured without one (the browser's page). */
+	defaultRequest?: () => RequestInput | undefined;
+	/** Default `auth-header`; the browser uses `simple` (see `RequestMode`). */
+	requestMode?: RequestMode;
+	/** Used when `options.consent` is not set. Default `notRequired`. */
+	defaultConsent?: 'required' | 'notRequired';
 	/** Installs the runtime's hooks for unhandled errors; returns the function that removes them. */
-	install?: (hooks: RuntimeHooks) => () => void;
+	install?: (hooks: RuntimeHooks, options: O) => () => void;
 }
 
 export interface RuntimeHooks {
@@ -29,11 +37,19 @@ export interface RuntimeHooks {
 	 */
 	captureUnhandled: (thrown: unknown, mechanismType: string, level?: Level) => string;
 	flush: (timeoutMs: number) => Promise<boolean>;
+	/** Records an automatic breadcrumb (navigation, failed fetch). */
+	addBreadcrumb: (breadcrumb: BreadcrumbInput) => void;
+	/**
+	 * Sends what is waiting through `send(url, body)`, synchronously, as the
+	 * page hides or closes. `ignoreBackoff` (default `true`): also during a
+	 * network backoff; never during a rate limit.
+	 */
+	drainSync: (send: (url: string, body: string) => boolean, ignoreBackoff?: boolean) => number;
 }
 
-export interface SentinelApi {
+export interface SentinelApi<O extends SentinelOptions = SentinelOptions> {
 	/** Starts the SDK. Returns `false` (and stays off) when the DSN is missing or invalid. */
-	start(options: SentinelOptions): boolean;
+	start(options: O): boolean;
 	/**
 	 * Captures an error (or any thrown value), or a message with
 	 * `capture({ message, level })`. Returns the event id, or `''` when the SDK
@@ -63,6 +79,14 @@ export interface SentinelApi {
 	/** Flushes, then turns the SDK off and removes its runtime hooks. */
 	close(timeoutMs?: number): Promise<boolean>;
 	isEnabled(): boolean;
+	/**
+	 * With `consent: 'required'`: starts sending, the events that waited
+	 * first. Not remembered across launches: call it on each start once the
+	 * person agreed. May be called before `start`.
+	 */
+	grantConsent(): void;
+	/** Stops sending and forgets the events not yet sent, until `grantConsent`. */
+	revokeConsent(): void;
 }
 
 /** Test seams; not part of the public options. */
@@ -103,15 +127,17 @@ function defaultEventId(): string {
 }
 
 /** Builds the `Sentinel` facade for one runtime. Every public method is guarded: none throws (R13). */
-export function createSentinel(
-	adapter: RuntimeAdapter,
+export function createSentinel<O extends SentinelOptions = SentinelOptions>(
+	adapter: RuntimeAdapter<O>,
 	internals: SentinelInternals = {},
-): SentinelApi {
+): SentinelApi<O> {
 	const clock = internals.clock ?? systemClock;
 	const warn = createWarner(() => clock.now());
 	let client: Client | null = null;
 	let scope = new Scope(() => clock.now());
 	let uninstall: (() => void) | null = null;
+	/** `grantConsent`/`revokeConsent` called before `start`. */
+	let consentChoice: boolean | null = null;
 
 	const guard = <T>(fallback: T, run: () => T): T => {
 		try {
@@ -129,7 +155,7 @@ export function createSentinel(
 		return client.captureError(value, target, context);
 	};
 
-	const api: SentinelApi = {
+	const api: SentinelApi<O> = {
 		start(options) {
 			return guard(false, () => {
 				if (client) {
@@ -146,26 +172,39 @@ export function createSentinel(
 					warn('no fetch in this runtime: the SDK stays off');
 					return false;
 				}
-				client = new Client(options, {
+				const consentRequired = (options.consent ?? adapter.defaultConsent) === 'required';
+				const deps: ConstructorParameters<typeof Client>[1] = {
 					dsn,
 					platform: adapter.platform,
 					runtimeContexts: () => guard({}, adapter.contexts),
 					normalizeFilename: adapter.normalizeFilename ?? ((path) => path),
+					consented: consentChoice ?? !consentRequired,
 					fetch: fetchFn,
 					clock,
 					newEventId: internals.newEventId ?? defaultEventId,
 					warn,
-				});
-				started.push(api);
+				};
+				if (adapter.inApp) deps.inApp = adapter.inApp;
+				if (adapter.requestMode) deps.requestMode = adapter.requestMode;
+				const { defaultRequest } = adapter;
+				if (defaultRequest) deps.defaultRequest = () => guard(undefined, defaultRequest);
+				client = new Client(options, deps);
+				started.push(api as SentinelApi);
 				if (adapter.install && options.captureUnhandled !== false) {
-					uninstall = adapter.install({
-						captureUnhandled: (thrown, mechanismType, level = 'fatal') =>
-							guard('', () => {
-								const mechanism: Mechanism = { type: mechanismType, handled: false };
-								return client ? client.captureError(thrown, scope, { mechanism, level }) : '';
-							}),
-						flush: (timeoutMs) => api.flush(timeoutMs),
-					});
+					uninstall = adapter.install(
+						{
+							captureUnhandled: (thrown, mechanismType, level = 'fatal') =>
+								guard('', () => {
+									const mechanism: Mechanism = { type: mechanismType, handled: false };
+									return client ? client.captureError(thrown, scope, { mechanism, level }) : '';
+								}),
+							flush: (timeoutMs) => api.flush(timeoutMs),
+							addBreadcrumb: (breadcrumb) => api.addBreadcrumb(breadcrumb),
+							drainSync: (send, ignoreBackoff) =>
+								guard(0, () => (client ? client.drainSync(send, ignoreBackoff) : 0)),
+						},
+						options,
+					);
 				}
 				return true;
 			});
@@ -230,7 +269,7 @@ export function createSentinel(
 				uninstall = null;
 				client?.close();
 				client = null;
-				const index = started.indexOf(api);
+				const index = started.indexOf(api as SentinelApi);
 				if (index !== -1) started.splice(index, 1);
 				scope = new Scope(() => clock.now());
 			});
@@ -239,6 +278,20 @@ export function createSentinel(
 
 		isEnabled() {
 			return client !== null;
+		},
+
+		grantConsent() {
+			guard(undefined, () => {
+				consentChoice = true;
+				client?.grantConsent();
+			});
+		},
+
+		revokeConsent() {
+			guard(undefined, () => {
+				consentChoice = false;
+				client?.revokeConsent();
+			});
 		},
 	};
 	return api;

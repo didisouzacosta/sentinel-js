@@ -9,6 +9,7 @@ describe('parseDsn', () => {
 			origin: 'https://sentinel.example.com',
 			pathPrefix: '',
 			envelopeUrl: 'https://sentinel.example.com/api/4/envelope/',
+			raw: 'https://2b319b6a24805f52@sentinel.example.com/4',
 		});
 	});
 

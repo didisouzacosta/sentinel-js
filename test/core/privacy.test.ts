@@ -11,6 +11,16 @@ describe('sanitizeUrl', () => {
 	it('returns undefined for invalid URLs', () => {
 		expect(sanitizeUrl('/relative')).toBeUndefined();
 	});
+
+	it('masks one-time values of OAuth callbacks by whole name only', () => {
+		expect(
+			sanitizeUrl(
+				'https://app.example.com/callback?code=abc&state=xyz&otp=1&ticket=t&nonce=n&zipcode=01000',
+			),
+		).toBe(
+			'https://app.example.com/callback?code=%5BFiltered%5D&state=xyz&otp=%5BFiltered%5D&ticket=%5BFiltered%5D&nonce=%5BFiltered%5D&zipcode=01000',
+		);
+	});
 });
 
 describe('sanitizeRequest', () => {

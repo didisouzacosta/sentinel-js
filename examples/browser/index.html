@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Sentinel browser example</title>
+		<!-- An app with a bundler imports '@didisouzacosta/sentinel/browser'; here an import map does it. -->
+		<script type="importmap">
+			{ "imports": { "@didisouzacosta/sentinel/browser": "/dist/runtime/browser.js" } }
+		</script>
+	</head>
+	<body>
+		<h1>Sentinel browser example</h1>
+		<p id="status">Starting…</p>
+		<button type="button" id="throw">Throw an error</button>
+		<button type="button" id="reject">Reject a promise</button>
+		<button type="button" id="capture">Capture a handled error</button>
+		<button type="button" id="fetch">Fail a fetch, then capture</button>
+		<script type="module" src="/examples/browser/app.js"></script>
+	</body>
+</html>

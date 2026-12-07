@@ -158,6 +158,10 @@ usa começa.
   dentro do workerd, com `@cloudflare/vitest-plugin`, sem `nodejs_compat`.
 - Deno: `npm run test:deno` (`deno test --no-npm test/runtime/deno.test.ts`) e
   `deno check test/runtime/deno.test.ts`.
+- Browser: `npm run build && npm run test:browser` (Playwright, Chromium real; `playwright.config.ts`
+  roda `test/browser/*.pw.ts`, com um servidor de páginas e uma ingestão falsa em outra origem).
+  Instale o navegador uma vez com `npx playwright install --only-shell chromium`.
+- Tamanho: `npm run size` (gzip de `/browser` empacotado com esbuild; falha acima de 8 KiB).
 - Tipos: `npm run typecheck`, que roda três projetos:
   - `tsconfig.json`: o código comum, sem tipos de runtime;
   - `tsconfig.node.json`: a entrada Node e os testes;
@@ -165,8 +169,8 @@ usa começa.
     `test/types/worker-handler.ts`, com os tipos reais do Workers.
 - Build: `npm run build`, que gera `dist/` com `.js`, `.d.ts` e source maps.
 - Lint: `npm run lint`.
-- CI: `.github/workflows/ci.yml` roda lint e typecheck, Node 22 e 24, Deno 2 e workerd a cada push
-  e PR.
+- CI: `.github/workflows/ci.yml` roda lint e typecheck, Node 22 e 24, Deno 2, workerd, Chromium e o
+  limite de tamanho a cada push e PR.
 - Serviços live: a partir da fase 1, um Sentinel local (`wrangler dev` do sentinel-lab). Depois, o
   projeto de teste em produção.
 - Validações ainda não executadas: todas as de comportamento (AC1–AC7). A fase 0 só prova que o

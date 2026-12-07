@@ -50,7 +50,7 @@ O que **não** é SDK, e por isso fica fora da remoção (cada item tem uma deci
 
 - **B1 — Browser (`/browser`):**
   - captura `error` e `unhandledrejection` da janela, sem impedir o comportamento normal do browser;
-  - envia por `fetch` com `keepalive`, e no `pagehide`/`visibilitychange` o que estiver na fila vai por `navigator.sendBeacon`;
+  - envia por `fetch` com `keepalive`; no `pagehide` o que estiver na fila vai por `fetch` com `keepalive` e `credentials: 'omit'` (mesmo em backoff), e no `visibilitychange` para oculta só o que pode sair agora. `navigator.sendBeacon` fica como reserva para navegadores sem `keepalive` no fetch (Firefox antes do 133). Mudança da fase 2, na revisão do Manager: o beacon sempre manda os cookies da origem do Sentinel;
   - a requisição vira o contexto da página (URL mascarada, `user-agent`), sem cookies;
   - `release` e `environment`; quadros com `in_app` pela origem da página;
   - funciona com CSP: o guia diz o `connect-src` necessário.
@@ -73,7 +73,7 @@ O que **não** é SDK, e por isso fica fora da remoção (cada item tem uma deci
 
 ## Critérios de aceite
 
-- **C1** — Browser: um erro não tratado e um capturado, num Chromium real, chegam a um Sentinel local com pilha, release e página sem dados sensíveis; um erro logo antes de fechar a aba chega pelo `sendBeacon`.
+- **C1** — Browser: um erro não tratado e um capturado, num Chromium real, chegam a um Sentinel local com pilha, release e página sem dados sensíveis; um erro logo antes de fechar a aba chega pelo envio de saída (`keepalive`, sem cookies).
 - **C2** — Astro: o site de exemplo e o site do Tem Horário (staging) mandam erros do browser e das rotas de servidor.
 - **C3** — React: o erro de um componente chega com o `componentStack`; a tela de erro do app continua a mesma.
 - **C4** — React Native: num app Expo de exemplo, um erro fatal é enviado na abertura seguinte e um não fatal na hora; com `consent: 'required'`, nada sai antes do `grantConsent()`.
@@ -105,4 +105,4 @@ O que **não** é SDK, e por isso fica fora da remoção (cada item tem uma deci
 - **Android:** sair do catálogo deixa o envio de mapas ProGuard sem uso (W4).
 - **Browser sem source maps no servidor:** o agrupamento usa quadros minificados, então um mesmo erro pode virar issues diferentes entre builds. Isso se resolve na fase 5.
 - **React Native:** o Hermes muda o formato da pilha e os source maps têm um passo a mais (`hermes` → bundle). Crashes nativos ficam fora; no iOS, quem precisar usa o SentinelKit junto.
-- **Tamanho no browser:** o núcleo tem de caber em poucos KB depois do gzip; a fase 2 mede e define um limite.
+- **Tamanho no browser:** o núcleo tem de caber em poucos KB depois do gzip; a fase 2 mede e define um limite. Medido na fase 2: 7,5 KiB gzip para `/browser` empacotado e minificado; o CI falha acima de 8 KiB (`npm run size`).
