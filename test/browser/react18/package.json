@@ -1,0 +1,9 @@
+{
+	"name": "sentinel-react18-fixture",
+	"private": true,
+	"description": "React 18 for the e2e of the ErrorBoundary (test/browser/react.pw.ts): the root has React 19.",
+	"dependencies": {
+		"react": "18.3.1",
+		"react-dom": "18.3.1"
+	}
+}

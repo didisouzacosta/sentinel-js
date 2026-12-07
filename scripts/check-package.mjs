@@ -49,9 +49,14 @@ try {
 	const installed = JSON.parse(
 		readFileSync(join(work, 'node_modules/@didisouzacosta/sentinel/package.json'), 'utf8'),
 	);
-	for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
+	for (const field of ['dependencies', 'optionalDependencies']) {
 		if (installed[field] && Object.keys(installed[field]).length) fail(`the package has ${field}`);
 	}
+	// W5: React is the only peer, optional, for the /react entry alone.
+	const peers = Object.keys(installed.peerDependencies ?? {});
+	if (peers.join() !== 'react') fail(`unexpected peerDependencies: ${peers.join(', ')}`);
+	if (installed.peerDependenciesMeta?.react?.optional !== true)
+		fail('the react peer is not optional');
 
 	// Node: the Node, Workers (web APIs only), Hono, browser and Astro entries, and the root.
 	writeFileSync(
@@ -71,7 +76,18 @@ if (typeof NodeSentinel.start !== 'function' || typeof withSentinel !== 'functio
 console.log('node ok');
 `,
 	);
+	// Every entry above ran without React installed. The React entry, with React added:
 	process.stdout.write(run('node', ['node.mjs']));
+	run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', 'react@19']);
+	writeFileSync(
+		join(work, 'react.mjs'),
+		`import { ErrorBoundary, rootErrorHandlers } from '@didisouzacosta/sentinel/react';
+const handlers = rootErrorHandlers();
+if (typeof ErrorBoundary !== 'function' || typeof handlers.onUncaughtError !== 'function') throw new Error('react exports');
+console.log('react ok');
+`,
+	);
+	process.stdout.write(run('node', ['react.mjs']));
 
 	// Deno: the Deno entry from the same installed package, with no permission at all.
 	writeFileSync(

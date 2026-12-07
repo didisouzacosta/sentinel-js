@@ -1,6 +1,6 @@
 {
 	"name": "@didisouzacosta/sentinel",
-	"version": "0.2.1",
+	"version": "0.3.0",
 	"license": "MIT",
 	"exports": {
 		".": "./src/index.ts",
@@ -9,7 +9,11 @@
 		"./cloudflare": "./src/runtime/cloudflare.ts",
 		"./hono": "./src/runtime/hono.ts",
 		"./browser": "./src/runtime/browser.ts",
-		"./astro": "./src/runtime/astro.ts"
+		"./astro": "./src/runtime/astro.ts",
+		"./react": "./src/runtime/react.ts"
+	},
+	"imports": {
+		"react": "npm:react@^19"
 	},
 	"publish": {
 		"include": ["src", "README.md", "LICENSE", "CHANGELOG.md"]

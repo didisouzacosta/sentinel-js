@@ -87,7 +87,7 @@ jobs:
       - run: npm run test:workerd
 
   browser:
-    name: Browser and Astro (Chromium), size
+    name: Browser, Astro and React (Chromium), size
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -102,5 +102,10 @@ jobs:
       - name: Typecheck the Astro example against Astro's types
         working-directory: examples/astro
         run: npx astro sync && ../../node_modules/.bin/tsc --noEmit -p .
+      - run: npm ci --prefix test/browser/react18 --no-audit --no-fund
+      - run: npm ci --prefix examples/react --no-audit --no-fund
+      - name: Typecheck and build the React example
+        working-directory: examples/react
+        run: ../../node_modules/.bin/tsc --noEmit -p . && npx vite build
       - run: npm run test:browser
       - run: npm run size

@@ -1,8 +1,8 @@
 # Sentinel JS
 
-Our own JavaScript SDK for sending errors from browsers and server applications (Node, Deno and Cloudflare Workers) to [Sentinel](https://github.com/didisouzacosta/sentinel-lab). It has no dependency on any `@sentry/*` package, or on any other library. It is the JavaScript counterpart of [SentinelKit](https://github.com/didisouzacosta/sentinel-ios), the iOS SDK.
+Our own JavaScript SDK for sending errors from browsers, React and Astro apps, and server applications (Node, Deno and Cloudflare Workers) to [Sentinel](https://github.com/didisouzacosta/sentinel-lab). It has no dependency on any `@sentry/*` package, or on any other library (React is an optional peer of the `/react` entry). It is the JavaScript counterpart of [SentinelKit](https://github.com/didisouzacosta/sentinel-ios), the iOS SDK.
 
-> **Status: 0.2.1.** Browsers, Astro, Node, Deno, Cloudflare Workers and Hono work end to end against Sentinel. Bun should work through the Node entry but is not tested. Before 1.0, a minor version may change the API. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](https://github.com/didisouzacosta/sentinel-js/blob/main/docs/plano-sdk-js.md).
+> **Status: 0.3.0.** Browsers, React, Astro, Node, Deno, Cloudflare Workers and Hono work end to end against Sentinel. Bun should work through the Node entry but is not tested. Before 1.0, a minor version may change the API. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](https://github.com/didisouzacosta/sentinel-js/blob/main/docs/plano-sdk-js.md).
 
 ## Install
 
@@ -11,7 +11,7 @@ npm install @didisouzacosta/sentinel     # browsers, Node, Bun, Cloudflare Worke
 deno add jsr:@didisouzacosta/sentinel    # Deno (or npm:@didisouzacosta/sentinel)
 ```
 
-No dependencies. Each runtime has its own entry: `/browser`, `/node`, `/deno`, `/cloudflare` and `/hono`. Sentinel shows the DSN under Project settings → Client keys.
+No dependencies. Each runtime has its own entry: `/browser`, `/node`, `/deno`, `/cloudflare` and `/hono`, plus `/react` and `/astro` for those frameworks. Sentinel shows the DSN under Project settings → Client keys.
 
 ## Browser
 
@@ -86,6 +86,40 @@ On the Node adapter, use `Sentinel` from `/node` and `process.env`. With other m
 - **Delivery on Workers:** the events go out through `waitUntil` (`locals.cfContext` on `@astrojs/cloudflare` 13+, `locals.runtime.ctx` before), so the response is not delayed. Astro streams pages, so the flush starts when the body ends: what a component rendered late captures itself still goes out.
 - **Starting:** `start` runs on the first request with its context, so it can read Worker bindings (`env` of `cloudflare:workers` on `@astrojs/cloudflare` 13+, `context.locals.runtime.env` before), and only once: if it throws or the DSN is missing, the SDK stays off until the next deploy and the site keeps serving. Without `sentinel`, the middleware reports to whichever SDK the app started.
 - **Source maps:** build with `vite.build.sourcemap: true` and upload the client maps for the same `release` (see the Sentinel guide). The integration reads nothing from them.
+
+## React (18+)
+
+`@didisouzacosta/sentinel/react` adds what only React knows: the component stack, and the errors React catches itself in error boundaries, which never reach the page's error handlers. Start the browser SDK first; this entry captures with it.
+
+```tsx
+import { Sentinel } from '@didisouzacosta/sentinel/browser';
+import { ErrorBoundary, rootErrorHandlers } from '@didisouzacosta/sentinel/react';
+import { createRoot } from 'react-dom/client';
+
+Sentinel.start({ dsn: import.meta.env.VITE_SENTINEL_DSN, release: 'web@2.3.0' });
+
+// React 19: the root's error options.
+createRoot(document.getElementById('root')!, rootErrorHandlers()).render(<App />);
+
+// React 18 and 19: a boundary around a part of the page.
+<ErrorBoundary
+  tags={{ area: 'checkout' }}
+  fallback={({ eventId, resetError }) => <Oops reference={eventId} onRetry={resetError} />}
+>
+  <Checkout />
+</ErrorBoundary>;
+```
+
+- **`rootErrorHandlers()` (React 19)** fills `onUncaughtError`, `onCaughtError` and `onRecoverableError` of `createRoot` or `hydrateRoot`. Uncaught errors (React unmounts the root) are sent with `handled: false`; errors a boundary caught with `handled: true`; recoverable ones (React recovered, for example from a hydration mismatch) as `warning`. Then each handler does what React does by default: `reportError` for uncaught and recoverable errors, the console for caught ones. Pass `onUncaughtError` (and the others) to run your own callback instead; it gets the event id.
+- **`<ErrorBoundary>` (React 18 and 19)** sends what it catches, with its `tags`, and renders `fallback`: a node, or a function of `{ error, eventId, resetError }`. Without a fallback it renders nothing. `onError(error, componentStack, eventId)` and `onReset(error)` are optional.
+- **The component stack** goes in the event's `contexts.react.componentStack`, with the React version. Script URLs lose their query and fragment, like stack frames; very deep trees are cut at 8 KiB.
+- **One event per error:** an error the root handler and a boundary both see, or that `reportError` brings back to the page's error handler, is sent once. A Sentinel boundary keeps its errors (with its tags); the root handler leaves them to it. The same error object thrown again later (a cached error after `resetError`) is a new event.
+- **React 18** only has `onRecoverableError` among the root options, so `rootErrorHandlers()` there sends recoverable errors only. Errors nobody caught reach the page's error handler (captured by the browser SDK, without the component stack), and errors other boundaries catch are not reported (in production builds). Wrap the parts you care about in `<ErrorBoundary>`.
+- **Development builds:** React 18's development build renders a failing component again on purpose and reports each attempt as a page error, so in development the browser SDK also sends those as `onerror` events (two or three per error). Production builds, and React 19 in development, send one event per error. In development the handlers also log less than React does (no "The above error occurred in…" hint).
+- **Thrown non-objects** (`throw 'oops'`) cannot be recognized when they come back, so the root handler and the page's error handler may each send one.
+- **React itself is an optional peer** (`react >= 18`): only this entry imports it, and apps that do not use React do not need it. On JSR the entry imports `npm:react@^19` (Deno specifiers cannot say "18 or 19"); a Deno app on React 18 should import `npm:@didisouzacosta/sentinel/react` instead.
+
+See [`examples/react`](examples/react) (Vite, React 19).
 
 ## Node (22+)
 

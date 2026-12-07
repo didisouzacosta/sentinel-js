@@ -1,7 +1,7 @@
 {
 	"name": "@didisouzacosta/sentinel",
-	"version": "0.2.1",
-	"description": "Our own JavaScript SDK for sending errors from browsers, Node, Deno and Cloudflare Workers to Sentinel. No dependencies.",
+	"version": "0.3.0",
+	"description": "Our own JavaScript SDK for sending errors from browsers, React, Astro, Node, Deno and Cloudflare Workers to Sentinel. No dependencies.",
 	"keywords": [
 		"sentinel",
 		"error-tracking",
@@ -11,7 +11,9 @@
 		"cloudflare-workers",
 		"deno",
 		"node",
-		"hono"
+		"hono",
+		"react",
+		"astro"
 	],
 	"license": "MIT",
 	"homepage": "https://github.com/didisouzacosta/sentinel-js#readme",
@@ -27,6 +29,14 @@
 		"node": ">=22"
 	},
 	"sideEffects": false,
+	"peerDependencies": {
+		"react": ">=18"
+	},
+	"peerDependenciesMeta": {
+		"react": {
+			"optional": true
+		}
+	},
 	"files": [
 		"dist",
 		"CHANGELOG.md"
@@ -61,6 +71,10 @@
 			"types": "./dist/runtime/astro.d.ts",
 			"default": "./dist/runtime/astro.js"
 		},
+		"./react": {
+			"types": "./dist/runtime/react.d.ts",
+			"default": "./dist/runtime/react.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"typesVersions": {
@@ -79,6 +93,12 @@
 			],
 			"browser": [
 				"./dist/runtime/browser.d.ts"
+			],
+			"astro": [
+				"./dist/runtime/astro.d.ts"
+			],
+			"react": [
+				"./dist/runtime/react.d.ts"
 			]
 		}
 	},
@@ -106,8 +126,12 @@
 		"@cloudflare/workers-types": "^5.20261129.1",
 		"@playwright/test": "^1.65.2",
 		"@types/node": "^22.20.7",
+		"@types/react": "^19.3.3",
+		"@types/react-dom": "^19.3.0",
 		"esbuild": "^0.28.2",
 		"hono": "^4.13.23",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
 		"typescript": "^7.0.2",
 		"vitest": "^5.1.2"
 	}

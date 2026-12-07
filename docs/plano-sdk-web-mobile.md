@@ -59,6 +59,7 @@ O que **não** é SDK, e por isso fica fora da remoção (cada item tem uma deci
   - handlers para o `createRoot` do React 19, com o `componentStack` no evento;
   - `<ErrorBoundary fallback={…}>` para React 18 e 19;
   - nada muda no que o React mostra.
+  - *Como saiu (fase 4):* `rootErrorHandlers()` e `<ErrorBoundary>` ficam na mesma entrada, que importa o `react`. Quem importa só os handlers também carrega o React, o que não muda nada num app React (o React já está lá) e mantém uma entrada só; quem não usa React não importa `/react` e não precisa dele. O `componentStack` vai em `contexts.react`. Os handlers fazem depois o padrão do React (`reportError` ou o console), e um erro visto duas vezes (handler da raiz e boundary, ou o `error` da página) vira um evento só.
 - **B4 — React Native (`/react-native`):**
   - erros de JS fatais e não fatais, e promessas rejeitadas;
   - fila persistida pelo armazenamento do app, enviada na próxima abertura e quando o app volta para o primeiro plano;
