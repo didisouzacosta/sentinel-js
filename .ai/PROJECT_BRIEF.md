@@ -64,7 +64,8 @@
     Sentinel local em 30/11/2026);
   - fase 2: AC3 no Worker, AC4 em Node e no Worker, piloto no Tem Horário (v0.39.0 em produção);
   - fase 3: AC3 e AC4 em Deno (30/11/2026).
-- Validações pendentes: AC5 (um erro real da API do Tem Horário em produção), AC6 e AC7.
+  - fase 4: AC6 e AC7; 0.1.0 publicada no npm e no JSR (07/12/2026).
+- Validações pendentes: AC5 (um erro real da API do Tem Horário em produção).
 - Condições de serviço:
   - um Sentinel local (`wrangler dev` do sentinel-lab) para a integração;
   - o projeto de teste em produção para o AC4;
