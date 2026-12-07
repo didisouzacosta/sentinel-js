@@ -2,7 +2,13 @@
 import { Component, type ErrorInfo, type ReactNode, version as reactVersion } from 'react';
 import type { CaptureContext } from '../core/options.ts';
 import type { Primitive } from '../core/scope.ts';
-import { activeSentinel, markCaptured, type SentinelApi, wasCaptured } from '../core/sentinel.ts';
+import {
+	activeSentinel,
+	forgetCaptured,
+	markCaptured,
+	type SentinelApi,
+	wasCaptured,
+} from '../core/sentinel.ts';
 
 /**
  * React integration (B3). The SDK itself is started by the runtime's entry
@@ -41,8 +47,25 @@ export function cleanComponentStack(stack: unknown): string | undefined {
 const eventIds = new WeakMap<object, string>();
 
 /**
- * Captures `error` once: the same error object seen again (by the root
- * handler and a boundary, or a framework layer before) is not sent twice.
+ * Forgets a capture once the current task ends. React calls the root handler
+ * and the boundary in the same commit, and `reportError` dispatches the page's
+ * error event synchronously, so the duplicates all happen before; a cached
+ * error thrown again after a retry (React Query, `use()`) is a new occurrence.
+ */
+function forgetLater(error: object): void {
+	const schedule = (globalThis as { setTimeout?: (run: () => void, ms: number) => unknown })
+		.setTimeout;
+	if (typeof schedule !== 'function') return;
+	schedule(() => {
+		eventIds.delete(error);
+		forgetCaptured(error);
+	}, 0);
+}
+
+/**
+ * Captures `error` once: the same error object seen again in the same task
+ * (by the root handler and a boundary, or by the page's error handler after
+ * `reportError`) is not sent twice; a framework layer's capture is respected.
  * Returns the event id, or `''` when it was not sent.
  */
 function captureOnce(
@@ -64,8 +87,11 @@ function captureOnce(
 		...context,
 		contexts: { ...context.contexts, react },
 	});
+	// Nothing went out (SDK off, or beforeSend dropped it): the page's error handler may still try.
+	if (!eventId || !trackable) return eventId;
 	markCaptured(error);
-	if (trackable && eventId) eventIds.set(error, eventId);
+	eventIds.set(error, eventId);
+	forgetLater(error);
 	return eventId;
 }
 

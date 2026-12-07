@@ -194,6 +194,31 @@ describe('root error handlers (React 19)', () => {
 		expect(await sentEvents(started)).toHaveLength(1);
 	});
 
+	it('sends a cached error again when it is thrown after the task that captured it', async () => {
+		const started = startBrowser();
+		const error = new Error('cached by a data library');
+		const handlers = rootErrorHandlers();
+		handlers.onCaughtError(error, {});
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		handlers.onCaughtError(error, {});
+		const events = await sentEvents(started);
+		expect(events).toHaveLength(2);
+		expect(events[0]?.event_id).not.toBe(events[1]?.event_id);
+	});
+
+	it('leaves an error it could not send to the page handler', async () => {
+		const started = startBrowser();
+		const error = new Error('own sdk off');
+		reportError.mockImplementation((reported: unknown) => {
+			started.window.dispatchEvent(
+				Object.assign(new Event('error'), { error: reported, message: 'x' }),
+			);
+		});
+		const off = { capture: () => '' } as unknown as SentinelApi;
+		rootErrorHandlers({ sentinel: off }).onUncaughtError(error, {});
+		expect(await sentEvents(started)).toHaveLength(1);
+	});
+
 	it('skips an error another layer already captured', async () => {
 		const started = startBrowser();
 		const error = new Error('captured upstream');

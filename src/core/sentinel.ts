@@ -122,6 +122,11 @@ export function wasCaptured(error: unknown): boolean {
 	return typeof error === 'object' && error !== null && captured.has(error);
 }
 
+/** Lets the same error object be captured again (React: a cached error thrown after a retry). */
+export function forgetCaptured(error: unknown): void {
+	if (typeof error === 'object' && error !== null) captured.delete(error);
+}
+
 function defaultEventId(): string {
 	return crypto.randomUUID().replace(/-/g, '');
 }

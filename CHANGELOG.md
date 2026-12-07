@@ -11,6 +11,7 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 - `@didisouzacosta/sentinel/react` (React 18+):
   - `rootErrorHandlers(options)` for React 19's `createRoot` and `hydrateRoot`: uncaught errors (`handled: false`), errors boundaries caught (`handled: true`) and recoverable errors (`warning`), each with the component stack in `contexts.react`; afterwards React's default (`reportError` or the console), or the app's own callback with the event id;
   - `<ErrorBoundary>` for React 18 and 19: sends what it catches with its `tags`; `fallback` as a node or a function of `{ error, eventId, resetError }`; `onError` and `onReset`;
+  - one event per error: the root handler and a boundary, or `reportError` and the page's error handler, do not send the same error twice in the same task; a cached error thrown again later is a new event;
   - component stacks lose the query and fragment of script URLs and are cut at 8 KiB;
   - React is an optional peer dependency (`react >= 18`), imported by this entry only.
 - `examples/react` (Vite, React 19), and Playwright tests with React DOM 19 and 18 in Chromium, in CI.
