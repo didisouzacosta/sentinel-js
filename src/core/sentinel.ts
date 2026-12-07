@@ -195,6 +195,9 @@ export function createSentinel<O extends SentinelOptions = SentinelOptions>(
 						{
 							captureUnhandled: (thrown, mechanismType, level = 'fatal') =>
 								guard('', () => {
+									// Already captured by a framework layer (React's root handlers, the Hono or
+									// Astro middleware) that let it go on to the global handler: one event only.
+									if (wasCaptured(thrown)) return '';
 									const mechanism: Mechanism = { type: mechanismType, handled: false };
 									return client ? client.captureError(thrown, scope, { mechanism, level }) : '';
 								}),
