@@ -28,7 +28,7 @@ Browser, Astro no cliente e Expo/React Native ficam para planos próprios, sobre
 | D5 | Repositório próprio, `didisouzacosta/sentinel-js`, público. |
 | D6 | Publicado no npm (Node e Workers) e no JSR (Deno). Quem publica é o dono, com os tokens dele. Até lá, os projetos usam a dependência pelo GitHub. |
 | D7 | Privacidade por padrão, sem trava de consentimento: sem PII, sem IP, sem corpo de requisição. Headers de autenticação e cookies são removidos no próprio SDK. |
-| D8 | Browser e Expo entram depois, em planos próprios, sobre o mesmo núcleo. |
+| D8 | Browser e Expo entram depois, em planos próprios, sobre o mesmo núcleo. Plano seguinte (07/12/2026): [`plano-sdk-web-mobile.md`](plano-sdk-web-mobile.md), com browser, Astro, React e React Native. |
 | D9 | Nome: `@didisouzacosta/sentinel`. |
 | D10 | Mínimos: Node 22+ (era 20+; o Node 20 saiu de suporte em 30/04/2026, e o dono subiu o mínimo em 30/11/2026), Deno 2+, Cloudflare Workers com `compatibility_date` atual e sem exigir `nodejs_compat`. |
 | D11 | TypeScript, zero dependências de runtime, só ESM. Build com `tsc` para o npm; no JSR, publicado direto do código-fonte. Parser de stack V8 próprio. |
