@@ -55,10 +55,26 @@ export function clientScript(options: AstroIntegrationOptions): string {
 	for (const key of PAGE_OPTIONS) {
 		if (options[key] !== undefined) page[key] = options[key];
 	}
+	if (typeof page.dsn === 'string') page.dsn = withoutSecret(page.dsn);
 	return [
 		"import { Sentinel } from '@didisouzacosta/sentinel/browser';",
 		`Sentinel.start(${JSON.stringify(page)});`,
 	].join('\n');
+}
+
+/**
+ * A legacy DSN can carry a secret (`https://public:secret@host/1`). The SDK
+ * never sends it, but the page's JS would show it: drop it before the build.
+ */
+function withoutSecret(dsn: string): string {
+	try {
+		const url = new URL(dsn);
+		if (!url.password) return dsn;
+		url.password = '';
+		return url.toString();
+	} catch {
+		return dsn;
+	}
 }
 
 /**

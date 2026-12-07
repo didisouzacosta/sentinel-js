@@ -69,6 +69,12 @@ describe('Astro integration', () => {
 		expect(script).not.toContain('serverName');
 	});
 
+	it('drops a legacy DSN secret so it never reaches the page', () => {
+		const script = clientScript({ dsn: 'https://pub:s3cret@sentinel.example.com/8' });
+		expect(script).not.toContain('s3cret');
+		expect(script).toContain('"dsn":"https://pub@sentinel.example.com/8"');
+	});
+
 	it('escapes the options as JSON, so a value cannot break out of the call', () => {
 		const script = clientScript({ dsn: DSN, release: "x'); alert(1); ('" });
 		expect(script).toContain(`"release":"x'); alert(1); ('"`);

@@ -9,7 +9,7 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 ### Added
 
 - `@didisouzacosta/sentinel/astro`:
-  - `sentinel(options)`, an Astro integration that adds the browser SDK to every page (the options travel as JSON; functions are refused; nothing is added without a DSN);
+  - `sentinel(options)`, an Astro integration that adds the browser SDK to every page (the options travel as JSON; functions are refused; nothing is added without a DSN; a legacy DSN secret is dropped before it reaches the page);
   - `sentinelMiddleware({ sentinel, start })` for server routes:
     - captures what a page, endpoint or later middleware throws, with the route pattern and method as tags, and throws it again;
     - captures what a layout or component throws while the page streams (Astro only logs those), by following the page's body;
