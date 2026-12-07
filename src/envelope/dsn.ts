@@ -7,6 +7,11 @@ export interface Dsn {
 	/** Path before the project id, kept for Sentinel behind a sub-path (`''` or `/prefix`). */
 	pathPrefix: string;
 	envelopeUrl: string;
+	/**
+	 * The DSN rebuilt from its parts (no legacy secret key): what a browser
+	 * puts in the envelope header.
+	 */
+	raw: string;
 }
 
 const PROJECT_ID = /^[A-Za-z0-9_-]+$/;
@@ -39,5 +44,6 @@ export function parseDsn(raw: unknown): Dsn | null {
 		origin,
 		pathPrefix,
 		envelopeUrl: `${origin}${pathPrefix}/api/${projectId}/envelope/`,
+		raw: `${url.protocol}//${encodeURIComponent(publicKey)}@${url.host}${pathPrefix}/${projectId}`,
 	};
 }

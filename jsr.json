@@ -7,7 +7,8 @@
 		"./node": "./src/runtime/node.ts",
 		"./deno": "./src/runtime/deno.ts",
 		"./cloudflare": "./src/runtime/cloudflare.ts",
-		"./hono": "./src/runtime/hono.ts"
+		"./hono": "./src/runtime/hono.ts",
+		"./browser": "./src/runtime/browser.ts"
 	},
 	"publish": {
 		"include": ["src", "README.md", "LICENSE", "CHANGELOG.md"]

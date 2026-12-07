@@ -131,6 +131,33 @@ export class DeliveryQueue<T> {
 		});
 	}
 
+	/**
+	 * Last chance before the page goes away (`pagehide`): hands each waiting
+	 * item, oldest first, to `trySend` (`navigator.sendBeacon`), which must
+	 * answer at once. Items it takes leave the queue; it stops at the first
+	 * refusal (the browser's beacon quota). Nothing goes during a rate limit;
+	 * a network backoff is ignored, as there is no later. The item in flight
+	 * is left to its own (`keepalive`) request. Returns how many were taken.
+	 */
+	drainSync(trySend: (item: T) => boolean): number {
+		if (this.#blockedFor(true) > 0) return 0;
+		let taken = 0;
+		while (this.#items.length > 0) {
+			const item = this.#items[0] as T;
+			let accepted = false;
+			try {
+				accepted = trySend(item);
+			} catch {
+				accepted = false;
+			}
+			if (!accepted) break;
+			this.#items.shift();
+			taken++;
+		}
+		if (taken > 0) this.#notifyIdle();
+		return taken;
+	}
+
 	/** Drops everything and stops retrying (used by `Sentinel.close`). A send in flight is not retried. */
 	clear(): void {
 		this.#items = [];

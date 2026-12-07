@@ -9,7 +9,24 @@ export const MIN_RATE_LIMIT_MS = 1_000;
 /** A send that takes longer is aborted (and retried later). */
 export const REQUEST_TIMEOUT_MS = 10_000;
 
+/**
+ * `keepalive` lets a send finish after the page closes, but browsers cap the
+ * bodies of all keepalive requests in flight at 64 KiB together; a larger
+ * envelope goes as a normal request.
+ */
+export const KEEPALIVE_MAX_BYTES = 60_000;
+
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
+
+/**
+ * `auth-header` (servers): `X-Sentry-Auth` and the envelope content type.
+ * `simple` (browsers): `text/plain` and no custom header, so there is no CORS
+ * preflight; the DSN rides in the envelope header, no cookies are sent, and
+ * small bodies use `keepalive`.
+ */
+export type RequestMode = 'auth-header' | 'simple';
+
+const encoder = new TextEncoder();
 
 export type SendResult =
 	| { kind: 'accepted' }
@@ -39,18 +56,30 @@ export async function sendEnvelope(
 	dsn: Dsn,
 	body: string,
 	now: () => number,
+	mode: RequestMode = 'auth-header',
 ): Promise<SendResult> {
 	let response: Response;
 	try {
-		response = await fetchFn(dsn.envelopeUrl, {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/x-sentry-envelope',
-				'X-Sentry-Auth': authHeader(dsn),
-			},
-			body,
-			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-		});
+		const init: RequestInit =
+			mode === 'simple'
+				? // Browser-only fields; Workers' RequestInit type does not list them.
+					({
+						method: 'POST',
+						headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+						body,
+						credentials: 'omit',
+						keepalive: encoder.encode(body).length <= KEEPALIVE_MAX_BYTES,
+					} as RequestInit)
+				: {
+						method: 'POST',
+						headers: {
+							'Content-Type': 'application/x-sentry-envelope',
+							'X-Sentry-Auth': authHeader(dsn),
+						},
+						body,
+					};
+		init.signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+		response = await fetchFn(dsn.envelopeUrl, init);
 	} catch {
 		return { kind: 'retryLater' };
 	}

@@ -1,5 +1,5 @@
 import type { ExceptionValue, Mechanism } from '../model/event.ts';
-import { type FilenameNormalizer, parseStack } from '../stack/parse.ts';
+import { type FilenameNormalizer, type InAppRule, isInApp, parseStack } from '../stack/parse.ts';
 
 /** How many `cause` levels follow the captured error (R3). */
 export const MAX_CAUSES = 5;
@@ -54,13 +54,17 @@ function errorType(error: ErrorLike): string {
 	return typeof ctor === 'string' && ctor && ctor !== 'Object' ? ctor : 'Error';
 }
 
-function toValue(thrown: unknown, normalize: FilenameNormalizer): ExceptionValue {
+function toValue(thrown: unknown, normalize: FilenameNormalizer, inApp: InAppRule): ExceptionValue {
 	if (!isErrorLike(thrown)) return { type: 'Error', value: describeValue(thrown) };
 	const value: ExceptionValue = {
 		type: errorType(thrown),
 		value: truncate(typeof thrown.message === 'string' ? thrown.message : describeValue(thrown)),
 	};
-	const frames = parseStack(typeof thrown.stack === 'string' ? thrown.stack : undefined, normalize);
+	const frames = parseStack(
+		typeof thrown.stack === 'string' ? thrown.stack : undefined,
+		normalize,
+		inApp,
+	);
 	if (frames.length > 0) value.stacktrace = { frames };
 	return value;
 }
@@ -74,12 +78,13 @@ export function toExceptionValues(
 	thrown: unknown,
 	mechanism: Mechanism,
 	normalize: FilenameNormalizer,
+	inApp: InAppRule = isInApp,
 ): ExceptionValue[] {
 	const values: ExceptionValue[] = [];
 	const seen = new Set<unknown>();
 	let current: unknown = thrown;
 	while (values.length <= MAX_CAUSES) {
-		values.push(toValue(current, normalize));
+		values.push(toValue(current, normalize, inApp));
 		if (current !== null && typeof current === 'object') seen.add(current);
 		const cause = isErrorLike(current) ? current.cause : undefined;
 		if (cause === undefined || seen.has(cause)) break;

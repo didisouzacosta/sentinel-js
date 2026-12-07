@@ -1,11 +1,12 @@
 {
 	"name": "@didisouzacosta/sentinel",
 	"version": "0.1.0",
-	"description": "Our own JavaScript SDK for sending errors from Node, Deno and Cloudflare Workers to Sentinel. No dependencies.",
+	"description": "Our own JavaScript SDK for sending errors from browsers, Node, Deno and Cloudflare Workers to Sentinel. No dependencies.",
 	"keywords": [
 		"sentinel",
 		"error-tracking",
 		"errors",
+		"browser",
 		"sentry-compatible",
 		"cloudflare-workers",
 		"deno",
@@ -52,6 +53,10 @@
 			"types": "./dist/runtime/hono.d.ts",
 			"default": "./dist/runtime/hono.js"
 		},
+		"./browser": {
+			"types": "./dist/runtime/browser.d.ts",
+			"default": "./dist/runtime/browser.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"typesVersions": {
@@ -67,6 +72,9 @@
 			],
 			"hono": [
 				"./dist/runtime/hono.d.ts"
+			],
+			"browser": [
+				"./dist/runtime/browser.d.ts"
 			]
 		}
 	},

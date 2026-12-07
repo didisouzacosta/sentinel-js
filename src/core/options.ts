@@ -17,6 +17,13 @@ export interface SentinelOptions {
 	captureUnhandled?: boolean;
 	/** Events kept in memory while they wait to be sent. Default 30. */
 	maxQueue?: number;
+	/**
+	 * `required`: nothing is sent until `Sentinel.grantConsent()`; up to 10
+	 * events wait in memory meanwhile. `notRequired`: send right away. The
+	 * default depends on the entry: `notRequired` on servers and in the
+	 * browser, `required` in React Native (W6).
+	 */
+	consent?: 'required' | 'notRequired';
 	/** Injected in tests; default `globalThis.fetch`. */
 	fetch?: FetchLike;
 }

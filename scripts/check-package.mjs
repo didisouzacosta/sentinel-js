@@ -53,13 +53,16 @@ try {
 		if (installed[field] && Object.keys(installed[field]).length) fail(`the package has ${field}`);
 	}
 
-	// Node: the Node, Workers (web APIs only) and Hono entries, and the root.
+	// Node: the Node, Workers (web APIs only), Hono and browser entries, and the root.
 	writeFileSync(
 		join(work, 'node.mjs'),
 		`import * as root from '@didisouzacosta/sentinel';
 import { Sentinel as NodeSentinel } from '@didisouzacosta/sentinel/node';
 import { withSentinel } from '@didisouzacosta/sentinel/cloudflare';
 import { sentinel } from '@didisouzacosta/sentinel/hono';
+// The browser entry must import without a window (server-side rendering).
+import { Sentinel as BrowserSentinel } from '@didisouzacosta/sentinel/browser';
+if (typeof BrowserSentinel.start !== 'function') throw new Error('browser exports');
 if (root.SDK_VERSION !== ${JSON.stringify(installed.version)}) throw new Error('SDK_VERSION');
 if (typeof NodeSentinel.start !== 'function' || typeof withSentinel !== 'function' || typeof sentinel !== 'function') throw new Error('exports');
 console.log('node ok');

@@ -6,6 +6,9 @@ export const MAX_FRAMES = 100;
 /** Rewrites a frame's path for grouping (e.g. relative to the working directory). */
 export type FilenameNormalizer = (path: string) => string;
 
+/** Decides whether a frame's raw path (before normalizing) is the app's own code. */
+export type InAppRule = (path: string | undefined) => boolean;
+
 const NOT_IN_APP_PREFIXES = ['internal/', 'native', '<anonymous>'];
 /**
  * A runtime module scheme: `node:fs`, `ext:core/…`, `deno:…`,
@@ -66,7 +69,11 @@ function stripFileUrl(location: string): string {
 const LOCATION = /^(.*?):(\d+)(?::(\d+))?$/;
 
 /** Parses one V8 line (`at fn (file:1:2)`, `at file:1:2`, `at async fn (…)`, eval forms). */
-function parseLine(line: string, normalize: FilenameNormalizer): StackFrame | null {
+function parseLine(
+	line: string,
+	normalize: FilenameNormalizer,
+	inApp: InAppRule,
+): StackFrame | null {
 	const trimmed = line.trim();
 	if (!trimmed.startsWith('at ')) return null;
 	let rest = trimmed.slice(3);
@@ -101,23 +108,74 @@ function parseLine(line: string, normalize: FilenameNormalizer): StackFrame | nu
 	if (path) frame.filename = normalize(path);
 	frame.lineno = Number(match[2]);
 	if (match[3] !== undefined) frame.colno = Number(match[3]);
-	frame.in_app = isInApp(path);
+	frame.in_app = inApp(path);
+	return frame;
+}
+
+/** A Gecko/JavaScriptCore location without a function: a bare URL with a line. */
+const BARE_LOCATION = /^[a-z][a-z0-9+.-]*:\/\/\S+:\d+(?::\d+)?$/i;
+/** Firefox's eval location: `https://x/app.js line 12 > eval:1:5`. */
+const GECKO_EVAL = /^(.*?) line (\d+) > (?:eval|Function)/;
+
+/**
+ * Parses one Firefox or Safari line: `fn@url:1:2`, `@url:1:2`,
+ * `async*fn@url:1:2`, `fn/<@url:1:2`, `global code@url:1:2`, `fn@[native
+ * code]`, `[native code]`, a bare `url:1:2`, and Firefox's eval form.
+ */
+function parseGeckoLine(
+	line: string,
+	normalize: FilenameNormalizer,
+	inApp: InAppRule,
+): StackFrame | null {
+	const trimmed = line.trim();
+	if (!trimmed) return null;
+	const at = trimmed.indexOf('@');
+	if (at === -1 && trimmed !== '[native code]' && !BARE_LOCATION.test(trimmed)) return null;
+	let fn = at === -1 ? '' : trimmed.slice(0, at);
+	const location = at === -1 ? trimmed : trimmed.slice(at + 1);
+	if (fn.startsWith('async*')) fn = fn.slice('async*'.length);
+	const frame: StackFrame = {};
+	if (fn) frame.function = fn;
+	if (location === '[native code]') {
+		frame.filename = location;
+		frame.in_app = false;
+		return frame;
+	}
+	const evaluated = GECKO_EVAL.exec(location);
+	if (evaluated) {
+		const path = evaluated[1] ?? '';
+		if (path) frame.filename = normalize(path);
+		frame.lineno = Number(evaluated[2]);
+		frame.in_app = inApp(path);
+		return frame;
+	}
+	const match = LOCATION.exec(location);
+	if (!match) return fn ? { ...frame, in_app: false } : null;
+	const path = stripFileUrl(match[1] ?? '');
+	if (path) frame.filename = normalize(path);
+	frame.lineno = Number(match[2]);
+	if (match[3] !== undefined) frame.colno = Number(match[3]);
+	frame.in_app = inApp(path);
 	return frame;
 }
 
 /**
- * Turns a V8 `Error.stack` (Node, Deno, Workers) into frames in Sentry order:
- * caller first, the throwing frame last. Lines that are not frames (the
+ * Turns an `Error.stack` into frames in Sentry order: caller first, the
+ * throwing frame last. V8 (Node, Deno, Workers, Chrome, Edge) when any line
+ * starts with `at `; otherwise Firefox/Safari. Lines that are not frames (the
  * message, multi-line messages) are skipped.
  */
 export function parseStack(
 	stack: string | undefined,
 	normalize: FilenameNormalizer = (path) => path,
+	inApp: InAppRule = isInApp,
 ): StackFrame[] {
 	if (!stack) return [];
+	const lines = stack.split('\n');
+	const v8 = lines.some((line) => line.trimStart().startsWith('at '));
 	const frames: StackFrame[] = [];
-	for (const line of stack.split('\n')) {
-		const frame = parseLine(line, normalize);
+	for (const line of lines) {
+		const frame = v8 ? parseLine(line, normalize, inApp) : parseGeckoLine(line, normalize, inApp);
 		if (frame) frames.push(frame);
 	}
 	frames.reverse();

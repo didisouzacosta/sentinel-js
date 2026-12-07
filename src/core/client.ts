@@ -1,13 +1,13 @@
 import type { Dsn } from '../envelope/dsn.ts';
 import { envelopeFromPayload, stableStringify } from '../envelope/encode.ts';
 import type { Level, Mechanism, SentinelEvent } from '../model/event.ts';
-import type { FilenameNormalizer } from '../stack/parse.ts';
+import type { FilenameNormalizer, InAppRule } from '../stack/parse.ts';
 import { type Clock, DeliveryQueue } from '../transport/queue.ts';
-import { type FetchLike, sendEnvelope } from '../transport/transport.ts';
+import { type FetchLike, type RequestMode, sendEnvelope } from '../transport/transport.ts';
 import { SDK_NAME, SDK_VERSION } from '../version.ts';
 import { describeValue, toExceptionValues } from './exception.ts';
 import type { CaptureContext, SentinelOptions } from './options.ts';
-import { sanitizeRequest } from './privacy.ts';
+import { type RequestInput, sanitizeRequest } from './privacy.ts';
 import type { Scope } from './scope.ts';
 
 interface QueuedEvent {
@@ -17,12 +17,21 @@ interface QueuedEvent {
 
 const LEVELS = new Set<Level>(['fatal', 'error', 'warning', 'info', 'debug']);
 const MAX_MESSAGE = 8000;
+/** Events kept while consent is pending, as in SentinelKit. */
+export const MAX_PENDING_CONSENT = 10;
 
 export interface ClientDeps {
 	dsn: Dsn;
 	platform: string;
 	runtimeContexts: () => Record<string, Record<string, unknown>>;
 	normalizeFilename: FilenameNormalizer;
+	/** Default: `isInApp` (no node_modules, runtime modules or remote imports). */
+	inApp?: InAppRule;
+	/** Request context for events captured without one (the browser's page). */
+	defaultRequest?: () => RequestInput | undefined;
+	requestMode?: RequestMode;
+	/** `false`: events wait (up to 10) until `grantConsent`. */
+	consented: boolean;
 	fetch: FetchLike;
 	clock: Clock;
 	newEventId: () => string;
@@ -34,18 +43,24 @@ export class Client {
 	readonly #options: SentinelOptions;
 	readonly #deps: ClientDeps;
 	readonly #queue: DeliveryQueue<QueuedEvent>;
+	#consented: boolean;
+	/** Events captured before consent, oldest first. */
+	#pending: QueuedEvent[] = [];
 
 	constructor(options: SentinelOptions, deps: ClientDeps) {
 		this.#options = options;
 		this.#deps = deps;
+		this.#consented = deps.consented;
+		const mode = deps.requestMode ?? 'auth-header';
 		const queueOptions: ConstructorParameters<typeof DeliveryQueue<QueuedEvent>>[0] = {
 			clock: deps.clock,
 			send: ({ event, payload }) =>
 				sendEnvelope(
 					deps.fetch,
 					deps.dsn,
-					envelopeFromPayload(event, payload, new Date(deps.clock.now())),
+					this.#envelope(event, payload),
 					() => deps.clock.now(),
+					mode,
 				),
 			onDrop: (_item, reason) =>
 				deps.warn(
@@ -79,8 +94,43 @@ export class Client {
 		return this.#queue.flush(timeoutMs, retryNow);
 	}
 
-	close(): void {
+	/** Sends what is waiting through `send(url, body)` (`navigator.sendBeacon`); see `DeliveryQueue.drainSync`. */
+	drainSync(send: (url: string, body: string) => boolean): number {
+		return this.#queue.drainSync(({ event, payload }) =>
+			send(this.#deps.dsn.envelopeUrl, this.#envelope(event, payload)),
+		);
+	}
+
+	get consented(): boolean {
+		return this.#consented;
+	}
+
+	/** Starts sending; the events that waited for consent go first. */
+	grantConsent(): void {
+		if (this.#consented) return;
+		this.#consented = true;
+		const pending = this.#pending;
+		this.#pending = [];
+		for (const item of pending) this.#queue.enqueue(item);
+	}
+
+	/** Stops sending and forgets every event not yet sent. */
+	revokeConsent(): void {
+		this.#consented = false;
+		this.#pending = [];
 		this.#queue.clear();
+	}
+
+	close(): void {
+		this.#pending = [];
+		this.#queue.clear();
+	}
+
+	#envelope(event: SentinelEvent, payload: string): string {
+		const sentAt = new Date(this.#deps.clock.now());
+		return this.#deps.requestMode === 'simple'
+			? envelopeFromPayload(event, payload, sentAt, this.#deps.dsn.raw)
+			: envelopeFromPayload(event, payload, sentAt);
 	}
 
 	/** The error event exactly as `captureError` queues it (before `beforeSend`); used by the contract test. */
@@ -88,7 +138,7 @@ export class Client {
 		const mechanism: Mechanism = context.mechanism ?? { type: 'generic', handled: true };
 		const event = this.#baseEvent(scope, context, context.level ?? 'error');
 		event.exception = {
-			values: toExceptionValues(thrown, mechanism, this.#deps.normalizeFilename),
+			values: toExceptionValues(thrown, mechanism, this.#deps.normalizeFilename, this.#deps.inApp),
 		};
 		return event;
 	}
@@ -119,8 +169,9 @@ export class Client {
 		if (user) event.user = user;
 		const contexts = { ...this.#deps.runtimeContexts(), ...merged.contexts };
 		if (Object.keys(contexts).length > 0) event.contexts = contexts;
-		if (context.request) {
-			const request = sanitizeRequest(context.request);
+		const requestInput = context.request ?? this.#deps.defaultRequest?.();
+		if (requestInput) {
+			const request = sanitizeRequest(requestInput);
 			if (Object.keys(request).length > 0) event.request = request;
 		}
 		if (context.fingerprint && context.fingerprint.length > 0) {
@@ -150,7 +201,12 @@ export class Client {
 			this.#deps.warn('an event could not be encoded (a toJSON threw): it was dropped');
 			return '';
 		}
-		this.#queue.enqueue({ event: final, payload });
+		const item = { event: final, payload };
+		if (this.#consented) this.#queue.enqueue(item);
+		else {
+			this.#pending.push(item);
+			if (this.#pending.length > MAX_PENDING_CONSENT) this.#pending.shift();
+		}
 		return final.event_id;
 	}
 }
