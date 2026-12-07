@@ -10,7 +10,7 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 
 - `@didisouzacosta/sentinel/astro`:
   - `sentinel(options)`, an Astro integration that adds the browser SDK to every page (the options travel as JSON; functions are refused; nothing is added without a DSN);
-  - `sentinelMiddleware({ sentinel, start })` for server routes: captures what a page, endpoint or later middleware throws, with the route pattern and method as tags, throws it again, and sends through `waitUntil` on the Cloudflare adapter;
+  - `sentinelMiddleware({ sentinel, start })` for server routes: captures what a page, endpoint or later middleware throws, with the route pattern and method as tags, throws it again, and sends through `waitUntil` on the Cloudflare adapter once the streamed body ends; `start` is tried once per isolate;
   - structural types only: the package still has no dependency on Astro.
 - `examples/astro` (Node adapter) and Playwright tests that build and serve it, in CI.
 

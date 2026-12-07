@@ -58,7 +58,9 @@ export default defineConfig({
 });
 ```
 
-Everything in the Browser section applies to the pages. The options travel into the page as JSON, so functions (`beforeSend`, `fetch`) are refused: for those, skip the integration and call `Sentinel.start` from `/browser` in a script of your own. Without a DSN (a local build), nothing is added to the pages. The script is bundled with the site's own (no inline code, so no CSP hash), and the page can still import `Sentinel` from `/browser` to call `capture`, `setUser` or `grantConsent`: it is the same instance.
+Astro does not load `.env` files into `process.env` for the config: set the variable in the build's environment (CI, `CLOUDFLARE_ENV` builds), or read `.env` with `loadEnv` from `vite`.
+
+Everything in the Browser section applies to the pages. The script is a module, so it starts after the HTML is parsed: an error an inline script throws before that is not seen. The options travel into the page as JSON, so functions (`beforeSend`, `fetch`) are refused: for those, skip the integration and call `Sentinel.start` from `/browser` in a script of your own. Without a DSN (a local build), nothing is added to the pages. The script is bundled with the site's own (no inline code, so no CSP hash), and the page can still import `Sentinel` from `/browser` to call `capture`, `setUser` or `grantConsent`: it is the same instance.
 
 Server routes run in the adapter's runtime. Add the middleware with that runtime's SDK:
 
@@ -76,10 +78,10 @@ export const onRequest = sentinelMiddleware({
 
 On the Node adapter, use `Sentinel` from `/node` and `process.env`. With other middleware, put Sentinel's first: `sequence(sentinelMiddleware(…), yours)`.
 
-- **What it captures:** what a page, an endpoint or a later middleware throws, as `error` with the route pattern (`/orders/[id]`) and the method as tags and the request (allowlisted headers, masked URL). The error is thrown again, so Astro still answers with its error page.
+- **What it captures:** what a page, an endpoint or a later middleware throws, as `error` with the route pattern (`/orders/[id]`, Astro 5+) and the method as tags and the request (allowlisted headers, masked URL). The error is thrown again, so Astro still answers with its error page. The URL is the one Astro builds, from its `site` and `security.allowedDomains` settings: without them the Node adapter reports `localhost`.
 - **Not seen:** an error thrown after the page started streaming (in a component rendered late), and errors Astro turns into a response itself.
-- **Delivery on Workers:** the events go out through `waitUntil` (`locals.cfContext` on `@astrojs/cloudflare` 13+, `locals.runtime.ctx` before), so the response is not delayed.
-- **Starting:** `start` runs on the first request, so it can read Worker bindings; if it throws (a missing binding), the SDK stays off and the site keeps serving. Without `sentinel`, the middleware reports to whichever SDK the app started.
+- **Delivery on Workers:** the events go out through `waitUntil` (`locals.cfContext` on `@astrojs/cloudflare` 13+, `locals.runtime.ctx` before), so the response is not delayed. Astro streams pages, so the flush starts when the body ends: what a component rendered late captures itself still goes out.
+- **Starting:** `start` runs on the first request, so it can read Worker bindings, and only once: if it throws or the DSN is missing, the SDK stays off until the next deploy and the site keeps serving. Without `sentinel`, the middleware reports to whichever SDK the app started.
 - **Source maps:** build with `vite.build.sourcemap: true` and upload the client maps for the same `release` (see the Sentinel guide). The integration reads nothing from them.
 
 ## Node (22+)

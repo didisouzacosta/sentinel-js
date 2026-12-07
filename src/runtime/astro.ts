@@ -1,7 +1,7 @@
 import type { SentinelOptions } from '../core/options.ts';
 import { activeSentinel, markCaptured, type SentinelApi, wasCaptured } from '../core/sentinel.ts';
 import type { BrowserOptions } from './browser.ts';
-import { type ExecutionContextLike, settleAfter } from './cloudflare.ts';
+import { type ExecutionContextLike, settleAfter, WORKER_FLUSH_MS } from './cloudflare.ts';
 
 /**
  * Options of the Astro integration: the browser SDK's options that survive
@@ -47,7 +47,8 @@ const PAGE_OPTIONS = [
 /**
  * The module Astro adds to every page: it starts the browser SDK with the
  * options as JSON. Vite bundles it with the page's other scripts, so it is a
- * script of the site's own origin (no CSP hash needed).
+ * script of the site's own origin (no CSP hash needed). Like any module it
+ * runs after the HTML is parsed: errors thrown before that are not seen.
  */
 export function clientScript(options: AstroIntegrationOptions): string {
 	const page: Record<string, unknown> = {};
@@ -70,7 +71,9 @@ export function clientScript(options: AstroIntegrationOptions): string {
  * Server routes run in the adapter's runtime: start that runtime's SDK and
  * add `sentinelMiddleware` (see its docs).
  */
-export function sentinel(options: AstroIntegrationOptions): AstroIntegrationLike {
+export function sentinel(
+	options: AstroIntegrationOptions = { dsn: undefined },
+): AstroIntegrationLike {
 	for (const key of ['beforeSend', 'fetch'] as const) {
 		if (typeof (options as Partial<SentinelOptions>)[key] === 'function') {
 			throw new TypeError(
@@ -96,7 +99,7 @@ export default sentinel;
 
 /**
  * The part of Astro's middleware context the SDK reads. Structural: any
- * Astro 4+ `APIContext` satisfies it.
+ * Astro 4+ `APIContext` satisfies it (`routePattern` exists since Astro 5).
  */
 export interface AstroContextLike {
 	request: Request;
@@ -162,17 +165,20 @@ function executionContext(locals: unknown): ExecutionContextLike | undefined {
  *   });
  *
  * Errors thrown after the page started streaming (inside a component
- * rendered late) are not seen by any middleware.
+ * rendered late) are not seen by any middleware; what such a component
+ * captures itself is still sent before the Worker ends.
  */
 export function sentinelMiddleware(options: AstroMiddlewareOptions = {}): AstroMiddleware {
-	let startFailed = false;
+	// One attempt per isolate: bindings do not change until the next deploy, and a
+	// start that throws or is refused (no DSN) would otherwise run on every request.
+	let startTried = false;
 	return async (context, next) => {
 		const own = options.sentinel;
-		if (own && options.start && !own.isEnabled() && !startFailed) {
+		if (own && options.start && !own.isEnabled() && !startTried) {
+			startTried = true;
 			try {
 				own.start(options.start());
 			} catch (error) {
-				startFailed = true;
 				try {
 					console.warn(
 						`[sentinel] the start function threw (${error instanceof Error ? error.message : String(error)}): the SDK stays off`,
@@ -183,8 +189,10 @@ export function sentinelMiddleware(options: AstroMiddlewareOptions = {}): AstroM
 			}
 		}
 		const target = own?.isEnabled() ? own : activeSentinel();
+		const ctx = target ? executionContext(context.locals) : undefined;
+		let response: Response;
 		try {
-			return await next();
+			response = await next();
 		} catch (error) {
 			if (target && !wasCaptured(error)) {
 				const tags: Record<string, string> = { method: context.request.method };
@@ -196,11 +204,62 @@ export function sentinelMiddleware(options: AstroMiddlewareOptions = {}): AstroM
 				});
 				markCaptured(error);
 			}
+			if (target) settleAfter(ctx, target);
 			throw error;
-		} finally {
-			if (target) settleAfter(executionContext(context.locals), target);
 		}
+		if (!target || !ctx) return response;
+		return settleWhenSent(response, ctx, target);
 	};
+}
+
+/**
+ * Astro answers as soon as the page's first chunk is ready and renders the
+ * rest while streaming, so a component can still capture after `next()`
+ * resolved. On Workers the flush is registered with `waitUntil` right away
+ * and starts when the body is done (read to the end, failed or cancelled).
+ * Cookies are unaffected: Astro attaches them after the middleware chain.
+ */
+function settleWhenSent(
+	response: Response,
+	ctx: ExecutionContextLike,
+	target: SentinelApi,
+): Response {
+	const source = response.body;
+	if (!source || response.status === 101) {
+		settleAfter(ctx, target);
+		return response;
+	}
+	let finished = (): void => {};
+	const ended = new Promise<void>((resolve) => {
+		finished = resolve;
+	});
+	try {
+		ctx.waitUntil(ended.then(() => target.flush(WORKER_FLUSH_MS, { retryNow: false })));
+	} catch {
+		return response;
+	}
+	const reader = source.getReader();
+	const body = new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			try {
+				const { done, value } = await reader.read();
+				if (done) {
+					controller.close();
+					finished();
+				} else {
+					controller.enqueue(value);
+				}
+			} catch (error) {
+				controller.error(error);
+				finished();
+			}
+		},
+		cancel(reason) {
+			finished();
+			return reader.cancel(reason);
+		},
+	});
+	return new Response(body, response);
 }
 
 export type { CaptureContext, Level, SentinelApi, SentinelOptions } from '../core/sentinel.ts';

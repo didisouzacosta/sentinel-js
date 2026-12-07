@@ -50,6 +50,14 @@ describe('Astro integration', () => {
 		expect(setup({ dsn: '' }).injected).toHaveLength(0);
 	});
 
+	it('injects nothing when called without options (plain JS)', () => {
+		const injected: string[] = [];
+		(sentinel as () => ReturnType<typeof sentinel>)().hooks['astro:config:setup']({
+			injectScript: (_stage, content) => injected.push(content),
+		});
+		expect(injected).toHaveLength(0);
+	});
+
 	it('refuses functions, which cannot reach the page', () => {
 		const withHook = { dsn: DSN, beforeSend: (event: unknown) => event };
 		expect(() => sentinel(withHook as never)).toThrow(/beforeSend/);
@@ -144,6 +152,83 @@ describe('Astro middleware', () => {
 		expect(start).toHaveBeenCalledTimes(1);
 		expect(warn).toHaveBeenCalledTimes(1);
 		expect(Sentinel.isEnabled()).toBe(false);
+	});
+
+	it('tries the start once when it is refused (no DSN), not on every request', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const start = vi.fn(() => ({ dsn: undefined }));
+		const onRequest = sentinelMiddleware({ sentinel: Sentinel, start });
+		const ok = () => Promise.resolve(new Response('ok'));
+		await onRequest(context('/'), ok);
+		await onRequest(context('/'), ok);
+		expect(start).toHaveBeenCalledTimes(1);
+		expect(Sentinel.isEnabled()).toBe(false);
+	});
+
+	it('on Workers, sends what a component captures while the page streams, once the body ends', async () => {
+		const { fetch, requests } = fakeFetch();
+		Sentinel.start({ dsn: DSN, fetch });
+		const waits: Promise<unknown>[] = [];
+		const locals: Locals = { cfContext: { waitUntil: (p) => waits.push(p) } };
+		const chunks = ['<html><head></head>', '<body>late</body></html>'];
+		const streamed = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				const chunk = chunks.shift();
+				if (chunk === undefined) return controller.close();
+				// The second chunk is a component rendered after Astro answered.
+				if (chunk.includes('late')) Sentinel.capture(new Error('captured while streaming'));
+				controller.enqueue(new TextEncoder().encode(chunk));
+			},
+		});
+		const original = new Response(streamed, {
+			status: 203,
+			headers: { 'content-type': 'text/html', 'x-page': 'orders' },
+		});
+		const flush = vi.spyOn(Sentinel, 'flush');
+		const response = await sentinelMiddleware()(context('/', locals), () =>
+			Promise.resolve(original),
+		);
+		expect(waits).toHaveLength(1);
+		// Registered with waitUntil now, but the flush itself waits for the body.
+		expect(flush).not.toHaveBeenCalled();
+		expect(response.status).toBe(203);
+		expect(response.headers.get('x-page')).toBe('orders');
+		expect(await response.text()).toBe('<html><head></head><body>late</body></html>');
+		await Promise.all(waits);
+		expect(flush).toHaveBeenCalledTimes(1);
+		expect(eventOf(requests[0]?.body ?? '').exception).toMatchObject({
+			values: [{ value: 'captured while streaming' }],
+		});
+	});
+
+	it('on Workers, flushes when the visitor cancels the body', async () => {
+		const { fetch } = fakeFetch();
+		Sentinel.start({ dsn: DSN, fetch });
+		const flush = vi.spyOn(Sentinel, 'flush');
+		const waits: Promise<unknown>[] = [];
+		const locals: Locals = { cfContext: { waitUntil: (p) => waits.push(p) } };
+		const endless = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				controller.enqueue(new Uint8Array([1]));
+			},
+		});
+		const response = await sentinelMiddleware()(context('/', locals), () =>
+			Promise.resolve(new Response(endless)),
+		);
+		await response.body?.cancel('closed tab');
+		await Promise.all(waits);
+		expect(flush).toHaveBeenCalledTimes(1);
+	});
+
+	it('on Workers, returns a bodiless or 101 response as it is, settled right away', async () => {
+		Sentinel.start({ dsn: DSN, fetch: fakeFetch().fetch });
+		const waits: Promise<unknown>[] = [];
+		const locals: Locals = { cfContext: { waitUntil: (p) => waits.push(p) } };
+		const empty = new Response(null, { status: 204 });
+		expect(await sentinelMiddleware()(context('/', locals), () => Promise.resolve(empty))).toBe(
+			empty,
+		);
+		expect(waits).toHaveLength(1);
 	});
 
 	it('uses the SDK the app started when given none (Node adapter)', async () => {
