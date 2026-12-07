@@ -115,6 +115,34 @@ test('a rejected promise in a page reaches Sentinel', async ({ page }) => {
 	});
 });
 
+test('a page script uses the instance the integration started', async ({ page }) => {
+	await page.goto(origin);
+	await page.click('#capture');
+	const event = await nextEvent();
+	expect(event).toMatchObject({ release: RELEASE, tags: { flow: 'checkout' } });
+	expect(event.exception?.values[0]).toMatchObject({
+		type: 'SyntaxError',
+		mechanism: { handled: true },
+	});
+});
+
+test('a component that throws while the page streams is captured from the body', async ({
+	request,
+}) => {
+	// Astro answered before the component ran: the status is already 200 and the page is cut short.
+	const response = await request.get(`${origin}/summary`).catch(() => null);
+	expect(response === null || response.status() === 200).toBe(true);
+	const event = await nextEvent();
+	expect(event).toMatchObject({
+		platform: 'node',
+		tags: { method: 'GET', route: '/summary' },
+	});
+	expect(event.exception?.values[0]).toMatchObject({
+		type: 'TypeError',
+		mechanism: { type: 'astro', handled: false },
+	});
+});
+
 test('a page that throws on the server is captured by the middleware', async ({ page }) => {
 	const response = await page.goto(`${origin}/orders/42?token=abc123`);
 	expect(response?.status()).toBe(500);
@@ -131,6 +159,9 @@ test('a page that throws on the server is captured by the middleware', async ({ 
 		type: 'TypeError',
 		mechanism: { type: 'astro', handled: false },
 	});
+	// Astro renders 500.astro through the middleware again: still one event.
+	await page.waitForTimeout(500);
+	expect(events()).toHaveLength(1);
 });
 
 test('an endpoint that throws is captured too', async ({ request }) => {

@@ -99,11 +99,13 @@ export default sentinel;
 
 /**
  * The part of Astro's middleware context the SDK reads. Structural: any
- * Astro 4+ `APIContext` satisfies it (`routePattern` exists since Astro 5).
+ * Astro 4+ `APIContext` satisfies it (`routePattern` and `isPrerendered`
+ * exist since Astro 5).
  */
 export interface AstroContextLike {
 	request: Request;
 	routePattern?: string;
+	isPrerendered?: boolean;
 	locals?: unknown;
 }
 
@@ -115,11 +117,12 @@ export interface AstroMiddlewareOptions {
 	 */
 	sentinel?: SentinelApi;
 	/**
-	 * Starts `sentinel` on the first request when it is not running yet. On
-	 * Workers, read the DSN from `env` of `cloudflare:workers` here: module
-	 * scope is too early for some bindings.
+	 * Starts `sentinel` on the first request when it is not running yet, once
+	 * per isolate. It gets that request's context: on `@astrojs/cloudflare`
+	 * 13+ read the DSN from `env` of `cloudflare:workers`, before 13 from
+	 * `context.locals.runtime.env`.
 	 */
-	start?: () => SentinelOptions;
+	start?: (context: AstroContextLike) => SentinelOptions;
 }
 
 /** The middleware's shape: what `onRequest` (or `sequence`) receives. */
@@ -148,12 +151,30 @@ function executionContext(locals: unknown): ExecutionContextLike | undefined {
 	return read(() => (locals as { runtime?: { ctx?: ExecutionContextLike } }).runtime?.ctx);
 }
 
+function report(target: SentinelApi, context: AstroContextLike, error: unknown): void {
+	if (wasCaptured(error)) return;
+	const tags: Record<string, string> = { method: context.request.method };
+	const route = read(() => context.routePattern);
+	if (typeof route === 'string') tags.route = route;
+	target.capture(error, {
+		mechanism: { type: 'astro', handled: false },
+		tags,
+		request: context.request,
+	});
+	markCaptured(error);
+}
+
 /**
- * Astro middleware for server routes (B2): what a page, endpoint or later
- * middleware throws is captured (`handled: false`) with the route pattern
- * and method as tags, then thrown again, so Astro still answers with its
- * error page. On the Cloudflare adapter the events are sent through
- * `waitUntil`.
+ * Astro middleware for server routes (B2). It captures (`handled: false`,
+ * with the route pattern and method as tags):
+ * - what a page, endpoint or later middleware throws before Astro answers,
+ *   thrown again so Astro still renders its error page;
+ * - what a component throws while the page streams (layouts and most
+ *   components render after Astro answered), where Astro only logs it and
+ *   cuts the page short.
+ *
+ * On the Cloudflare adapter the events go out through `waitUntil` when the
+ * body ends. Prerendered pages (rendered at build time) are skipped.
  *
  *   // src/middleware.ts
  *   import { sentinelMiddleware } from '@didisouzacosta/sentinel/astro';
@@ -163,21 +184,18 @@ function executionContext(locals: unknown): ExecutionContextLike | undefined {
  *     sentinel: Sentinel,
  *     start: () => ({ dsn: env.SENTINEL_DSN }),
  *   });
- *
- * Errors thrown after the page started streaming (inside a component
- * rendered late) are not seen by any middleware; what such a component
- * captures itself is still sent before the Worker ends.
  */
 export function sentinelMiddleware(options: AstroMiddlewareOptions = {}): AstroMiddleware {
 	// One attempt per isolate: bindings do not change until the next deploy, and a
 	// start that throws or is refused (no DSN) would otherwise run on every request.
 	let startTried = false;
 	return async (context, next) => {
+		if (read(() => context.isPrerendered) === true) return next();
 		const own = options.sentinel;
 		if (own && options.start && !own.isEnabled() && !startTried) {
 			startTried = true;
 			try {
-				own.start(options.start());
+				own.start(options.start(context));
 			} catch (error) {
 				try {
 					console.warn(
@@ -189,54 +207,52 @@ export function sentinelMiddleware(options: AstroMiddlewareOptions = {}): AstroM
 			}
 		}
 		const target = own?.isEnabled() ? own : activeSentinel();
-		const ctx = target ? executionContext(context.locals) : undefined;
+		if (!target) return next();
+		const ctx = executionContext(context.locals);
 		let response: Response;
 		try {
 			response = await next();
 		} catch (error) {
-			if (target && !wasCaptured(error)) {
-				const tags: Record<string, string> = { method: context.request.method };
-				if (typeof context.routePattern === 'string') tags.route = context.routePattern;
-				target.capture(error, {
-					mechanism: { type: 'astro', handled: false },
-					tags,
-					request: context.request,
-				});
-				markCaptured(error);
-			}
-			if (target) settleAfter(ctx, target);
+			report(target, context, error);
+			settleAfter(ctx, target);
 			throw error;
 		}
-		if (!target || !ctx) return response;
-		return settleWhenSent(response, ctx, target);
+		return watchBody(response, context, ctx, target);
 	};
 }
 
+function isHtml(response: Response): boolean {
+	return /^text\/html\b/i.test(response.headers.get('content-type') ?? '');
+}
+
 /**
- * Astro answers as soon as the page's first chunk is ready and renders the
- * rest while streaming, so a component can still capture after `next()`
- * resolved. On Workers the flush is registered with `waitUntil` right away
- * and starts when the body is done (read to the end, failed or cancelled).
+ * Follows the body to its end: a stream error (a component that threw while
+ * the page streamed) is captured, and on Workers the flush registered with
+ * `waitUntil` starts once the body is done, so what a component captured
+ * late goes out too. Pages are always followed; other bodies only on Workers.
  * Cookies are unaffected: Astro attaches them after the middleware chain.
  */
-function settleWhenSent(
+function watchBody(
 	response: Response,
-	ctx: ExecutionContextLike,
+	context: AstroContextLike,
+	ctx: ExecutionContextLike | undefined,
 	target: SentinelApi,
 ): Response {
 	const source = response.body;
-	if (!source || response.status === 101) {
+	if (!source || response.status === 101 || (!ctx && !isHtml(response))) {
 		settleAfter(ctx, target);
 		return response;
 	}
 	let finished = (): void => {};
-	const ended = new Promise<void>((resolve) => {
-		finished = resolve;
-	});
-	try {
-		ctx.waitUntil(ended.then(() => target.flush(WORKER_FLUSH_MS, { retryNow: false })));
-	} catch {
-		return response;
+	if (ctx) {
+		const ended = new Promise<void>((resolve) => {
+			finished = resolve;
+		});
+		try {
+			ctx.waitUntil(ended.then(() => target.flush(WORKER_FLUSH_MS, { retryNow: false })));
+		} catch {
+			// no usable execution context: the body is still followed for errors
+		}
 	}
 	const reader = source.getReader();
 	const body = new ReadableStream<Uint8Array>({
@@ -250,6 +266,7 @@ function settleWhenSent(
 					controller.enqueue(value);
 				}
 			} catch (error) {
+				report(target, context, error);
 				controller.error(error);
 				finished();
 			}

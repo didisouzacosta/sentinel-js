@@ -231,6 +231,59 @@ describe('Astro middleware', () => {
 		expect(waits).toHaveLength(1);
 	});
 
+	it('captures a component that throws while the page streams, and keeps the stream error', async () => {
+		const { fetch, requests } = fakeFetch();
+		NodeSentinel.start({ dsn: DSN, fetch, captureUnhandled: false });
+		let sent = false;
+		const failing = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				if (!sent) {
+					sent = true;
+					controller.enqueue(new TextEncoder().encode('<html><head></head><body>'));
+					return;
+				}
+				controller.error(new TypeError('Cannot read properties of undefined (reading "name")'));
+			},
+		});
+		const page = new Response(failing, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+		const response = await sentinelMiddleware()(context('/orders/7'), () => Promise.resolve(page));
+		await expect(response.text()).rejects.toThrow('reading "name"');
+		await NodeSentinel.flush(1000);
+		expect(requests).toHaveLength(1);
+		expect(eventOf(requests[0]?.body ?? '')).toMatchObject({
+			tags: { method: 'GET', route: '/orders/[id]' },
+			exception: { values: [{ type: 'TypeError', mechanism: { type: 'astro', handled: false } }] },
+		});
+	});
+
+	it('leaves non-page bodies alone off Workers (no extra stream)', async () => {
+		NodeSentinel.start({ dsn: DSN, fetch: fakeFetch().fetch, captureUnhandled: false });
+		const json = new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } });
+		expect(await sentinelMiddleware()(context('/api'), () => Promise.resolve(json))).toBe(json);
+	});
+
+	it('skips prerendered pages (rendered at build time): no start, no capture', async () => {
+		const start = vi.fn(() => ({ dsn: DSN, fetch: fakeFetch().fetch }));
+		const onRequest = sentinelMiddleware({ sentinel: Sentinel, start });
+		const error = new Error('broken at build time');
+		const prerendered = { ...context('/about'), isPrerendered: true };
+		await expect(onRequest(prerendered, () => Promise.reject(error))).rejects.toBe(error);
+		expect(start).not.toHaveBeenCalled();
+		expect(Sentinel.isEnabled()).toBe(false);
+	});
+
+	it("gives start the request's context (bindings in locals before @astrojs/cloudflare 13)", async () => {
+		const locals = { runtime: { env: { SENTINEL_DSN: DSN } } };
+		const start = vi.fn((ctx: { locals?: unknown }) => ({
+			dsn: (ctx.locals as typeof locals).runtime.env.SENTINEL_DSN,
+			fetch: fakeFetch().fetch,
+		}));
+		await sentinelMiddleware({ sentinel: Sentinel, start })(context('/', locals), () =>
+			Promise.resolve(new Response(null, { status: 204 })),
+		);
+		expect(Sentinel.isEnabled()).toBe(true);
+	});
+
 	it('uses the SDK the app started when given none (Node adapter)', async () => {
 		const { fetch, requests } = fakeFetch();
 		NodeSentinel.start({ dsn: DSN, fetch, captureUnhandled: false });

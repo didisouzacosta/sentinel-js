@@ -11,8 +11,16 @@
 		<p>Browser:</p>
 		<button id="throw">Throw in a click handler</button>
 		<button id="reject">Reject a promise</button>
-		<p>Server: <a href="/orders/42">a page that throws</a> · <a href="/api/report.json">an endpoint that throws</a></p>
+		<button id="capture">Capture a handled error</button>
+		<p>
+			Server: <a href="/orders/42">a page that throws</a> ·
+			<a href="/summary">a component that throws while the page streams</a> ·
+			<a href="/api/report.json">an endpoint that throws</a>
+		</p>
 		<script>
+			// The same instance the integration started: no second start needed.
+			import { Sentinel } from '@didisouzacosta/sentinel/browser';
+
 			function parseOrder(raw: string) {
 				return JSON.parse(raw);
 			}
@@ -21,6 +29,13 @@
 			});
 			document.querySelector('#reject')?.addEventListener('click', () => {
 				Promise.reject(new TypeError('Payment provider timed out'));
+			});
+			document.querySelector('#capture')?.addEventListener('click', () => {
+				try {
+					parseOrder('{ still not json');
+				} catch (error) {
+					Sentinel.capture(error, { tags: { flow: 'checkout' } });
+				}
 			});
 		</script>
 	</body>

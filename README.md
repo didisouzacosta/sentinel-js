@@ -78,10 +78,13 @@ export const onRequest = sentinelMiddleware({
 
 On the Node adapter, use `Sentinel` from `/node` and `process.env`. With other middleware, put Sentinel's first: `sequence(sentinelMiddleware(…), yours)`.
 
-- **What it captures:** what a page, an endpoint or a later middleware throws, as `error` with the route pattern (`/orders/[id]`, Astro 5+) and the method as tags and the request (allowlisted headers, masked URL). The error is thrown again, so Astro still answers with its error page. The URL is the one Astro builds, from its `site` and `security.allowedDomains` settings: without them the Node adapter reports `localhost`.
-- **Not seen:** an error thrown after the page started streaming (in a component rendered late), and errors Astro turns into a response itself.
+- **What it captures**, as `error` with the route pattern (`/orders/[id]`, Astro 5+) and the method as tags and the request (allowlisted headers, masked URL):
+  - what a page's frontmatter, an endpoint or a later middleware throws. The error is thrown again, so Astro still answers with its error page;
+  - what a layout or component throws while the page streams (most of them render after Astro answered). Astro only logs those and cuts the page short; the middleware follows the page's body to catch them.
+- **The URL** is the one Astro builds, from its `site` and `security.allowedDomains` settings: without them the Node adapter reports `localhost`.
+- **Not seen:** errors Astro turns into a response itself, such as a bug inside an Action (`defineAction`): Astro answers 500 with its own JSON and keeps the error. Call `Sentinel.capture` in the action's handler for those. Prerendered pages run the middleware at build time and are skipped.
 - **Delivery on Workers:** the events go out through `waitUntil` (`locals.cfContext` on `@astrojs/cloudflare` 13+, `locals.runtime.ctx` before), so the response is not delayed. Astro streams pages, so the flush starts when the body ends: what a component rendered late captures itself still goes out.
-- **Starting:** `start` runs on the first request, so it can read Worker bindings, and only once: if it throws or the DSN is missing, the SDK stays off until the next deploy and the site keeps serving. Without `sentinel`, the middleware reports to whichever SDK the app started.
+- **Starting:** `start` runs on the first request with its context, so it can read Worker bindings (`env` of `cloudflare:workers` on `@astrojs/cloudflare` 13+, `context.locals.runtime.env` before), and only once: if it throws or the DSN is missing, the SDK stays off until the next deploy and the site keeps serving. Without `sentinel`, the middleware reports to whichever SDK the app started.
 - **Source maps:** build with `vite.build.sourcemap: true` and upload the client maps for the same `release` (see the Sentinel guide). The integration reads nothing from them.
 
 ## Node (22+)
