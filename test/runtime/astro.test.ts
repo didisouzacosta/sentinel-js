@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clientScript, sentinel, sentinelMiddleware } from '../../src/runtime/astro.ts';
+import {
+	BODY_WAIT_MS,
+	clientScript,
+	sentinel,
+	sentinelMiddleware,
+} from '../../src/runtime/astro.ts';
 import { Sentinel } from '../../src/runtime/cloudflare.ts';
 import { Sentinel as NodeSentinel } from '../../src/runtime/node.ts';
 import { eventOf, fakeFetch, settle } from '../support/fakes.ts';
@@ -224,6 +229,25 @@ describe('Astro middleware', () => {
 		await response.body?.cancel('closed tab');
 		await Promise.all(waits);
 		expect(flush).toHaveBeenCalledTimes(1);
+	});
+
+	it('on Workers, flushes after a while when nobody reads the body', async () => {
+		vi.useFakeTimers();
+		try {
+			Sentinel.start({ dsn: DSN, fetch: fakeFetch().fetch });
+			const flush = vi.spyOn(Sentinel, 'flush');
+			const waits: Promise<unknown>[] = [];
+			const locals: Locals = { cfContext: { waitUntil: (p) => waits.push(p) } };
+			await sentinelMiddleware()(context('/', locals), () =>
+				Promise.resolve(new Response('never read', { headers: { 'content-type': 'text/html' } })),
+			);
+			await vi.advanceTimersByTimeAsync(BODY_WAIT_MS - 1);
+			expect(flush).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(flush).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('on Workers, returns a bodiless or 101 response as it is, settled right away', async () => {

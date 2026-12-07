@@ -76,7 +76,7 @@ export const onRequest = sentinelMiddleware({
 });
 ```
 
-On the Node adapter, use `Sentinel` from `/node` and `process.env`. With other middleware, put Sentinel's first: `sequence(sentinelMiddleware(…), yours)`.
+On the Node adapter, use `Sentinel` from `/node` and `process.env`. With other middleware, put Sentinel's first: `sequence(sentinelMiddleware(…), yours)`. It sees what the others throw, and it hands back a new `Response` for pages (to follow the body), so header changes a middleware makes before it, after `next()`, would land on the old one.
 
 - **What it captures**, as `error` with the route pattern (`/orders/[id]`, Astro 5+) and the method as tags and the request (allowlisted headers, masked URL):
   - what a page's frontmatter, an endpoint or a later middleware throws. The error is thrown again, so Astro still answers with its error page;

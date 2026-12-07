@@ -237,6 +237,9 @@ export function sentinelMiddleware(options: AstroMiddlewareOptions = {}): AstroM
 	};
 }
 
+/** Workers keep `waitUntil` work up to 30 s after the response: flush well before that. */
+export const BODY_WAIT_MS = 15_000;
+
 function isHtml(response: Response): boolean {
 	return /^text\/html\b/i.test(response.headers.get('content-type') ?? '');
 }
@@ -261,8 +264,14 @@ function watchBody(
 	}
 	let finished = (): void => {};
 	if (ctx) {
+		// A body nobody reads or cancels would keep the flush waiting until the runtime
+		// gives up: start it after BODY_WAIT_MS at the latest.
 		const ended = new Promise<void>((resolve) => {
-			finished = resolve;
+			const timer = setTimeout(resolve, BODY_WAIT_MS);
+			finished = () => {
+				clearTimeout(timer);
+				resolve();
+			};
 		});
 		try {
 			ctx.waitUntil(ended.then(() => target.flush(WORKER_FLUSH_MS, { retryNow: false })));
