@@ -4,6 +4,27 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
+### Added
+
+- `@didisouzacosta/sentinel/browser`:
+  - captures `error` and `unhandledrejection` on `window` as `error`, without preventing them; skips cross-origin `Script error.` with no details;
+  - sends CORS "simple" requests (`text/plain`, the DSN in the envelope header, `credentials: 'omit'`, `keepalive` up to 60 kB), so there is no preflight;
+  - on `pagehide` and when the page turns hidden, hands what is waiting to `navigator.sendBeacon`, including events in a retry backoff;
+  - the page URL (masked) and user-agent become the event's request;
+  - frames keep the script URL without query or fragment (the source map `file_url`); in app means the page's own origin, outside `/node_modules/`;
+  - automatic breadcrumbs for history navigation and failed `fetch` calls only, never the console (`breadcrumbs` option);
+  - safe to import during server-side rendering.
+- `consent` option (`'required'` or `'notRequired'`) with `Sentinel.grantConsent()` and `Sentinel.revokeConsent()`: up to 10 events wait in memory until consent. The default is `notRequired`.
+- Firefox and Safari stack traces are parsed (`fn@url:line:col`, `async*`, `[native code]`, eval locations).
+- Contract fixture `test/fixtures/browser-error.envelope` (the `/browser` envelope), also checked by the Sentinel server.
+- `examples/browser`, Playwright tests in Chromium (`npm run test:browser`) and a gzip size limit for `/browser` (`npm run size`, 8 KiB), all in CI.
+
+### Changed
+
+- `Dsn.raw` is rebuilt from the public key, host and project, so a legacy secret in the DSN is never sent.
+
 ## [0.1.0] - 2026-11-30
 
 First release, on npm and JSR, under the MIT license.
@@ -43,5 +64,6 @@ First release, on npm and JSR, under the MIT license.
 - Frames from modules loaded from a URL (`https://jsr.io/…`, `https://deno.land/…`) and from Deno's npm cache are not marked in app.
 - `flush(timeoutMs, { retryNow: false })`: sends only what may be sent now and settles as soon as the queue can only wait (used after each Worker request).
 
-[Unreleased]: https://github.com/didisouzacosta/sentinel-js/compare/0.1.0...HEAD
+[Unreleased]: https://github.com/didisouzacosta/sentinel-js/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/didisouzacosta/sentinel-js/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/didisouzacosta/sentinel-js/releases/tag/0.1.0

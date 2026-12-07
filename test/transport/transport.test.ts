@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseDsn } from '../../src/envelope/dsn.ts';
 import { parseRetryAfter } from '../../src/transport/retry-after.ts';
 import { DEFAULT_RATE_LIMIT_MS, sendEnvelope } from '../../src/transport/transport.ts';
+import { SDK_VERSION } from '../../src/version.ts';
 import { fakeFetch } from '../support/fakes.ts';
 
 const parsed = parseDsn('https://pubkey@sentinel.example.com/4');
@@ -28,8 +29,7 @@ describe('sendEnvelope', () => {
 		expect(request?.init.method).toBe('POST');
 		expect(request?.init.headers).toEqual({
 			'Content-Type': 'application/x-sentry-envelope',
-			'X-Sentry-Auth':
-				'Sentry sentry_version=7, sentry_client=sentinel.javascript/0.1.0, sentry_key=pubkey',
+			'X-Sentry-Auth': `Sentry sentry_version=7, sentry_client=sentinel.javascript/${SDK_VERSION}, sentry_key=pubkey`,
 		});
 		expect(request?.body).toBe('body');
 	});

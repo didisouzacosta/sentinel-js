@@ -105,4 +105,4 @@ O que **não** é SDK, e por isso fica fora da remoção (cada item tem uma deci
 - **Android:** sair do catálogo deixa o envio de mapas ProGuard sem uso (W4).
 - **Browser sem source maps no servidor:** o agrupamento usa quadros minificados, então um mesmo erro pode virar issues diferentes entre builds. Isso se resolve na fase 5.
 - **React Native:** o Hermes muda o formato da pilha e os source maps têm um passo a mais (`hermes` → bundle). Crashes nativos ficam fora; no iOS, quem precisar usa o SentinelKit junto.
-- **Tamanho no browser:** o núcleo tem de caber em poucos KB depois do gzip; a fase 2 mede e define um limite.
+- **Tamanho no browser:** o núcleo tem de caber em poucos KB depois do gzip; a fase 2 mede e define um limite. Medido na fase 2: 7,2 KiB gzip para `/browser` empacotado e minificado; o CI falha acima de 8 KiB (`npm run size`).

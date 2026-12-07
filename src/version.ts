@@ -2,4 +2,4 @@
 export const SDK_NAME = 'sentinel.javascript';
 
 /** Kept equal to `package.json` `version`; `test/version.test.ts` checks it. */
-export const SDK_VERSION = '0.1.0';
+export const SDK_VERSION = '0.2.0';
