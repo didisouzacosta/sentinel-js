@@ -216,6 +216,7 @@ test.describe('development builds', () => {
 		await page.waitForTimeout(400);
 		const others = kinds(events()).filter((kind) => kind !== 'react.errorboundary');
 		expect(kinds(events()).filter((kind) => kind === 'react.errorboundary')).toHaveLength(1);
+		expect(others.length).toBeGreaterThan(0);
 		expect(others.every((kind) => kind === 'onerror')).toBe(true);
 	});
 });
