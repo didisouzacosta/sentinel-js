@@ -34,6 +34,18 @@ describe('sendEnvelope', () => {
 		expect(request?.body).toBe('body');
 	});
 
+	it('sends without a timeout signal where AbortSignal.timeout is missing (Safari 15)', async () => {
+		const original = AbortSignal.timeout;
+		Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true });
+		try {
+			const { fetch, requests } = fakeFetch();
+			expect(await sendEnvelope(fetch, dsn, 'body', now, 'simple')).toEqual({ kind: 'accepted' });
+			expect(requests[0]?.init.signal).toBeUndefined();
+		} finally {
+			Object.defineProperty(AbortSignal, 'timeout', { value: original, configurable: true });
+		}
+	});
+
 	it.each([
 		[
 			new Response(null, { status: 429, headers: { 'Retry-After': '30' } }),

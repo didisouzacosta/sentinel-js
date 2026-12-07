@@ -78,7 +78,10 @@ export async function sendEnvelope(
 						},
 						body,
 					};
-		init.signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+		// Safari before 16 has no AbortSignal.timeout: send without one (the queue recovers a stuck send).
+		if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+			init.signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+		}
 		response = await fetchFn(dsn.envelopeUrl, init);
 	} catch {
 		return { kind: 'retryLater' };

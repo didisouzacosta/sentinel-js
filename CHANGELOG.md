@@ -23,6 +23,7 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 
 ### Changed
 
+- Sends work where `AbortSignal.timeout` is missing (Safari before 16): the request goes without a timeout signal instead of failing every time.
 - `Dsn.raw` is rebuilt from the public key, host and project, so a legacy secret in the DSN is never sent.
 
 ## [0.1.0] - 2026-11-30

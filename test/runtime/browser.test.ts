@@ -218,6 +218,7 @@ describe('browser entry', () => {
 			new Response('', { status: 404 }),
 			new Response('', { status: 502 }),
 			new Error('offline'),
+			new DOMException('The user aborted a request.', 'AbortError'),
 			new Response('', { status: 500 }),
 		);
 		const pageFetch = page.fetch as NonNullable<BrowserLike['fetch']>;
@@ -225,6 +226,7 @@ describe('browser entry', () => {
 		await pageFetch('/api/missing?api_key=s3cret');
 		await pageFetch(new URL('https://api.example.com/orders'), { method: 'post' });
 		await pageFetch('/api/down').catch(() => {});
+		await pageFetch('/api/cancelled').catch(() => {});
 		await pageFetch('https://sentinel.example.com/api/4/envelope/');
 		await settle();
 		sentinel.capture(new Error('after'));

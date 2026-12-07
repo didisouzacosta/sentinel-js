@@ -224,8 +224,10 @@ function installFetch(
 							data: { method, url, status_code: response.status },
 						});
 					}),
-				() =>
+				(error: unknown) =>
 					safe(() => {
+						// The page cancelled it (AbortController): not a failure.
+						if ((error as { name?: unknown } | null)?.name === 'AbortError') return;
 						hooks.addBreadcrumb({
 							category: 'fetch',
 							level: 'error',
