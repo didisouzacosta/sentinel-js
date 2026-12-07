@@ -114,33 +114,20 @@ function parseLine(
 
 /** A Gecko/JavaScriptCore location without a function: a bare URL with a line. */
 const BARE_LOCATION = /^[a-z][a-z0-9+.-]*:\/\/\S+:\d+(?::\d+)?$/i;
+/** Locations in Firefox and Safari stacks are URLs (`https://`, `moz-extension://`, `blob:`). */
+const URL_LOCATION = /^(?:[a-z][a-z0-9+.-]*:\/\/|blob:)/i;
 /** Firefox's eval location: `https://x/app.js line 12 > eval:1:5`. */
 const GECKO_EVAL = /^(.*?) line (\d+) > (?:eval|Function)/;
 
-/**
- * Parses one Firefox or Safari line: `fn@url:1:2`, `@url:1:2`,
- * `async*fn@url:1:2`, `fn/<@url:1:2`, `global code@url:1:2`, `fn@[native
- * code]`, `[native code]`, a bare `url:1:2`, and Firefox's eval form.
- */
-function parseGeckoLine(
-	line: string,
+function geckoLocationFrame(
+	frame: StackFrame,
+	location: string,
 	normalize: FilenameNormalizer,
 	inApp: InAppRule,
 ): StackFrame | null {
-	const trimmed = line.trim();
-	if (!trimmed) return null;
-	const at = trimmed.indexOf('@');
-	if (at === -1 && trimmed !== '[native code]' && !BARE_LOCATION.test(trimmed)) return null;
-	let fn = at === -1 ? '' : trimmed.slice(0, at);
-	const location = at === -1 ? trimmed : trimmed.slice(at + 1);
-	if (fn.startsWith('async*')) fn = fn.slice('async*'.length);
-	const frame: StackFrame = {};
-	if (fn) frame.function = fn;
-	if (location === '[native code]') {
-		frame.filename = location;
-		frame.in_app = false;
-		return frame;
-	}
+	if (location === '[native code]') return { ...frame, filename: location, in_app: false };
+	// Anything else must be a URL, so a message line such as "user bob@example.com:8080" is no frame.
+	if (!URL_LOCATION.test(location)) return null;
 	const evaluated = GECKO_EVAL.exec(location);
 	if (evaluated) {
 		const path = evaluated[1] ?? '';
@@ -150,13 +137,37 @@ function parseGeckoLine(
 		return frame;
 	}
 	const match = LOCATION.exec(location);
-	if (!match) return fn ? { ...frame, in_app: false } : null;
+	if (!match) return null;
 	const path = stripFileUrl(match[1] ?? '');
 	if (path) frame.filename = normalize(path);
 	frame.lineno = Number(match[2]);
 	if (match[3] !== undefined) frame.colno = Number(match[3]);
 	frame.in_app = inApp(path);
 	return frame;
+}
+
+/**
+ * Parses one Firefox or Safari line: `fn@url:1:2`, `@url:1:2`,
+ * `async*fn@url:1:2`, `fn/<@url:1:2`, `global code@url:1:2`, `fn@[native
+ * code]`, `[native code]`, a bare `url:1:2`, and Firefox's eval form. Lines
+ * whose location is not a URL are not frames.
+ */
+function parseGeckoLine(
+	line: string,
+	normalize: FilenameNormalizer,
+	inApp: InAppRule,
+): StackFrame | null {
+	const trimmed = line.trim();
+	if (!trimmed) return null;
+	// Whole-line forms first: a bare URL may itself contain `@` (`/npm/pkg@1.2.3/x.js`).
+	if (trimmed === '[native code]' || BARE_LOCATION.test(trimmed)) {
+		return geckoLocationFrame({}, trimmed, normalize, inApp);
+	}
+	const at = trimmed.indexOf('@');
+	if (at === -1) return null;
+	let fn = trimmed.slice(0, at);
+	if (fn.startsWith('async*')) fn = fn.slice('async*'.length);
+	return geckoLocationFrame(fn ? { function: fn } : {}, trimmed.slice(at + 1), normalize, inApp);
 }
 
 /**

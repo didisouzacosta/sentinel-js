@@ -27,6 +27,8 @@ export const ALLOWED_HEADERS = new Set([
 
 const SECRET_PARAM =
 	/secret|token|key|password|passwd|pwd|credential|auth|signature|sig|session|jwt/i;
+/** One-time values in OAuth/OIDC callbacks and sign-in links; whole names only (`zipcode` is fine). */
+const ONE_TIME_PARAM = /^(?:code|otp|ticket|nonce)$/i;
 const FILTERED = '[Filtered]';
 const MAX_HEADER_VALUE = 1000;
 
@@ -48,7 +50,7 @@ export function sanitizeUrl(raw: string | URL): string | undefined {
 	url.password = '';
 	url.hash = '';
 	for (const key of [...new Set(url.searchParams.keys())]) {
-		if (SECRET_PARAM.test(key)) url.searchParams.set(key, FILTERED);
+		if (SECRET_PARAM.test(key) || ONE_TIME_PARAM.test(key)) url.searchParams.set(key, FILTERED);
 	}
 	return url.toString();
 }

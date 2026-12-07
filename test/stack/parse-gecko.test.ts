@@ -71,6 +71,27 @@ describe('parseStack: Firefox and Safari', () => {
 		expect(parseStack('Error: failed on port:8080\nretry later', (p) => p, sameOrigin)).toEqual([]);
 	});
 
+	it('makes no frame from a message line, even with an @ or a port in it', () => {
+		expect(parseStack('Error: user bob@example.com not found', (p) => p, sameOrigin)).toEqual([]);
+		expect(parseStack('failed for bob@db.internal:5432', (p) => p, sameOrigin)).toEqual([]);
+	});
+
+	it('keeps a bare URL whose path contains @ whole', () => {
+		expect(
+			parseStack('https://cdn.jsdelivr.net/npm/pkg@1.2.3/x.js:1:2', (p) => p, sameOrigin),
+		).toEqual([
+			{
+				filename: 'https://cdn.jsdelivr.net/npm/pkg@1.2.3/x.js',
+				lineno: 1,
+				colno: 2,
+				in_app: false,
+			},
+		]);
+		expect(
+			parseStack('load@https://cdn.jsdelivr.net/npm/pkg@1.2.3/x.js:4:5', (p) => p, sameOrigin)[0],
+		).toMatchObject({ function: 'load', filename: 'https://cdn.jsdelivr.net/npm/pkg@1.2.3/x.js' });
+	});
+
 	it('normalizes Firefox filenames like V8 ones', () => {
 		const frames = parseStack(
 			'f@https://app.example.com/app.js?v=3#x:1:2',

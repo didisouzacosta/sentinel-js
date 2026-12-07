@@ -132,28 +132,31 @@ export class DeliveryQueue<T> {
 	}
 
 	/**
-	 * Last chance before the page goes away (`pagehide`): hands each waiting
-	 * item, oldest first, to `trySend` (`navigator.sendBeacon`), which must
-	 * answer at once. Items it takes leave the queue; it stops at the first
-	 * refusal (the browser's beacon quota). Nothing goes during a rate limit;
-	 * a network backoff is ignored, as there is no later. The item in flight
-	 * is left to its own (`keepalive`) request. Returns how many were taken.
+	 * Hands each waiting item, oldest first, to `trySend`, which must answer
+	 * at once (the browser, as the page hides or closes). Items it takes leave
+	 * the queue; items it refuses (too big, over the browser's quota) stay, in
+	 * order, and the rest are still tried. Nothing goes during a rate limit.
+	 * `ignoreBackoff` (the page is closing, there is no later) also sends
+	 * during a network backoff. The item in flight is left to its own
+	 * (`keepalive`) request. Returns how many were taken.
 	 */
-	drainSync(trySend: (item: T) => boolean): number {
-		if (this.#blockedFor(true) > 0) return 0;
-		let taken = 0;
-		while (this.#items.length > 0) {
-			const item = this.#items[0] as T;
+	drainSync(trySend: (item: T) => boolean, ignoreBackoff = true): number {
+		if (this.#blockedFor(ignoreBackoff) > 0) return 0;
+		const waiting = this.#items;
+		this.#items = [];
+		const kept: T[] = [];
+		for (const item of waiting) {
 			let accepted = false;
 			try {
 				accepted = trySend(item);
 			} catch {
 				accepted = false;
 			}
-			if (!accepted) break;
-			this.#items.shift();
-			taken++;
+			if (!accepted) kept.push(item);
 		}
+		// Anything enqueued while sending goes after what stayed.
+		this.#items = [...kept, ...this.#items];
+		const taken = waiting.length - kept.length;
 		if (taken > 0) this.#notifyIdle();
 		return taken;
 	}

@@ -7,6 +7,7 @@ import {
 	type SentinelApi,
 } from '../core/sentinel.ts';
 import { parseDsn } from '../envelope/dsn.ts';
+import { byteLength, releaseKeepalive, reserveKeepalive } from '../transport/transport.ts';
 
 export interface BrowserOptions extends SentinelOptions {
 	/**
@@ -100,8 +101,9 @@ function requestTarget(input: unknown): { method: string; url: string } | null {
  * - `error` and `unhandledrejection` on the window are captured (level
  *   `error`: the page keeps running). Nothing is prevented: the browser still
  *   logs them. Cross-origin "Script error." without details is skipped.
- * - `pagehide`, and the page turning hidden, hand what is waiting to
- *   `navigator.sendBeacon`.
+ * - `pagehide`, and the page turning hidden, hand what is waiting to a
+ *   `keepalive` fetch without cookies (`navigator.sendBeacon` where fetch has
+ *   no `keepalive`). Hidden waits out a network backoff; closing does not.
  * - Breadcrumbs: history navigation and failed `fetch` calls (W7).
  */
 export function installBrowserHooks(
@@ -134,26 +136,70 @@ export function installBrowserHooks(
 		);
 	});
 
-	const beacon = (url: string, body: string): boolean => {
-		const nav = g.navigator;
-		if (!nav || typeof nav.sendBeacon !== 'function') return false;
-		return nav.sendBeacon(url, body);
-	};
+	const send = exitSender(g);
+	// Closing: no later, so a network backoff is not waited for.
 	listen(g, 'pagehide', () => {
-		hooks.drainSync(beacon);
+		hooks.drainSync(send, true);
 	});
+	// Hidden: the page may come back, so only what may be sent now goes.
 	const doc = g.document;
 	if (doc && typeof doc.addEventListener === 'function') {
 		listen(doc, 'visibilitychange', () => {
-			if (doc.visibilityState === 'hidden') hooks.drainSync(beacon);
+			if (doc.visibilityState === 'hidden') hooks.drainSync(send, false);
 		});
 	}
 
-	if (options.breadcrumbs?.navigation !== false) installNavigation(g, hooks, listen, cleanups);
-	if (options.breadcrumbs?.fetch !== false) installFetch(g, hooks, options, cleanups);
+	const state = { disposed: false };
+	if (options.breadcrumbs?.navigation !== false)
+		installNavigation(g, hooks, listen, cleanups, state);
+	if (options.breadcrumbs?.fetch !== false) installFetch(g, hooks, options, cleanups, state);
 
 	return () => {
+		// A wrapper another script wrapped again cannot be removed: it turns into a pass-through.
+		state.disposed = true;
 		for (const cleanup of cleanups.splice(0).reverse()) safe(cleanup);
+	};
+}
+
+/**
+ * Sends one envelope as the page hides or closes, answering at once whether
+ * it went. A `keepalive` fetch with `credentials: 'omit'` (it outlives the
+ * page and carries no cookies), within the browser's keepalive budget.
+ * Browsers without fetch `keepalive` (Firefox before 133) use
+ * `navigator.sendBeacon`, which cannot leave cookies out.
+ */
+function exitSender(g: BrowserLike): (url: string, body: string) => boolean {
+	const pageFetch = g.fetch; // the page's own fetch, before the breadcrumb wrapper
+	const keepaliveFetch =
+		typeof pageFetch === 'function' &&
+		typeof Request !== 'undefined' &&
+		'keepalive' in Request.prototype;
+	return (url, body) => {
+		if (keepaliveFetch) {
+			const bytes = byteLength(body);
+			if (!reserveKeepalive(bytes)) return false;
+			try {
+				pageFetch
+					.call(g, url, {
+						method: 'POST',
+						headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+						body,
+						credentials: 'omit',
+						keepalive: true,
+					})
+					.then(
+						() => releaseKeepalive(bytes),
+						() => releaseKeepalive(bytes),
+					);
+				return true;
+			} catch {
+				releaseKeepalive(bytes);
+				return false;
+			}
+		}
+		const nav = g.navigator;
+		if (!nav || typeof nav.sendBeacon !== 'function') return false;
+		return nav.sendBeacon(url, body);
 	};
 }
 
@@ -162,6 +208,7 @@ function installNavigation(
 	hooks: RuntimeHooks,
 	listen: (target: EventTargetLike, type: string, listener: Listener) => void,
 	cleanups: Array<() => void>,
+	state: { disposed: boolean },
 ): void {
 	const here = () => (g.location ? sanitizeUrl(g.location.href) : undefined);
 	let last = here();
@@ -181,7 +228,7 @@ function installNavigation(
 		if (typeof original !== 'function') continue;
 		const wrapped = function (this: unknown, ...args: unknown[]) {
 			const result = original.apply(this, args);
-			record();
+			if (!state.disposed) record();
 			return result;
 		};
 		history[method] = wrapped;
@@ -197,6 +244,7 @@ function installFetch(
 	hooks: RuntimeHooks,
 	options: BrowserOptions,
 	cleanups: Array<() => void>,
+	state: { disposed: boolean },
 ): void {
 	const original = g.fetch;
 	if (typeof original !== 'function') return;
@@ -206,6 +254,7 @@ function installFetch(
 	})();
 	const wrapped = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
 		const pending = original.call(this, input, init);
+		if (state.disposed) return pending;
 		safe(() => {
 			const target = requestTarget(input);
 			if (!target) return;

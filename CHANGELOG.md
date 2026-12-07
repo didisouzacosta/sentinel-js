@@ -11,19 +11,20 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 - `@didisouzacosta/sentinel/browser`:
   - captures `error` and `unhandledrejection` on `window` as `error`, without preventing them; skips cross-origin `Script error.` with no details;
   - sends CORS "simple" requests (`text/plain`, the DSN in the envelope header, `credentials: 'omit'`, `keepalive` up to 60 kB), so there is no preflight;
-  - on `pagehide` and when the page turns hidden, hands what is waiting to `navigator.sendBeacon`, including events in a retry backoff;
+  - on `pagehide`, sends what is waiting as `keepalive` fetches without cookies, including events in a retry backoff (`navigator.sendBeacon` where fetch has no `keepalive`); when the page only turns hidden, events in a backoff stay for the retry;
   - the page URL (masked) and user-agent become the event's request;
   - frames keep the script URL without query or fragment (the source map `file_url`); in app means the page's own origin, outside `/node_modules/`;
   - automatic breadcrumbs for history navigation and failed `fetch` calls only, never the console (`breadcrumbs` option);
   - safe to import during server-side rendering.
 - `consent` option (`'required'` or `'notRequired'`) with `Sentinel.grantConsent()` and `Sentinel.revokeConsent()`: up to 10 events wait in memory until consent. The default is `notRequired`.
-- Firefox and Safari stack traces are parsed (`fn@url:line:col`, `async*`, `[native code]`, eval locations).
+- Firefox and Safari stack traces are parsed (`fn@url:line:col`, `async*`, `[native code]`, eval locations); lines whose location is not a URL are not frames.
 - Contract fixture `test/fixtures/browser-error.envelope` (the `/browser` envelope), also checked by the Sentinel server.
-- `examples/browser`, Playwright tests in Chromium (`npm run test:browser`) and a gzip size limit for `/browser` (`npm run size`, 8 KiB), all in CI.
+- `examples/browser`, Playwright tests in Chromium (`npm run test:browser`) and a gzip size limit for `/browser` (`npm run size`, 8 KiB; 7.5 KiB today), all in CI.
 
 ### Changed
 
 - Sends work where `AbortSignal.timeout` is missing (Safari before 16): the request goes without a timeout signal instead of failing every time.
+- The one-time query values of sign-in callbacks (`code`, `otp`, `ticket`, `nonce`, whole names only) are masked in URLs, like tokens.
 - `Dsn.raw` is rebuilt from the public key, host and project, so a legacy secret in the DSN is never sent.
 
 ## [0.1.0] - 2026-11-30

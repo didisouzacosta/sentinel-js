@@ -39,8 +39,12 @@ export interface RuntimeHooks {
 	flush: (timeoutMs: number) => Promise<boolean>;
 	/** Records an automatic breadcrumb (navigation, failed fetch). */
 	addBreadcrumb: (breadcrumb: BreadcrumbInput) => void;
-	/** Sends what is waiting through `send(url, body)`, synchronously (`navigator.sendBeacon` on `pagehide`). */
-	drainSync: (send: (url: string, body: string) => boolean) => number;
+	/**
+	 * Sends what is waiting through `send(url, body)`, synchronously, as the
+	 * page hides or closes. `ignoreBackoff` (default `true`): also during a
+	 * network backoff; never during a rate limit.
+	 */
+	drainSync: (send: (url: string, body: string) => boolean, ignoreBackoff?: boolean) => number;
 }
 
 export interface SentinelApi<O extends SentinelOptions = SentinelOptions> {
@@ -196,7 +200,8 @@ export function createSentinel<O extends SentinelOptions = SentinelOptions>(
 								}),
 							flush: (timeoutMs) => api.flush(timeoutMs),
 							addBreadcrumb: (breadcrumb) => api.addBreadcrumb(breadcrumb),
-							drainSync: (send) => guard(0, () => (client ? client.drainSync(send) : 0)),
+							drainSync: (send, ignoreBackoff) =>
+								guard(0, () => (client ? client.drainSync(send, ignoreBackoff) : 0)),
 						},
 						options,
 					);

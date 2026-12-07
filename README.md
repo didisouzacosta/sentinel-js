@@ -33,10 +33,10 @@ Call `start` once, as early as possible on each page load. It targets ES2022 bro
 - **The page is the request:** each event carries the page URL (fragment removed, secret-looking query values masked) and the user-agent. Never cookies, `localStorage` or form contents.
 - **Stack frames** keep the script's full URL without query or fragment, which is the `file_url` Sentinel looks up source maps by. Frames from the page's own origin are in app; other origins (CDNs, extensions) and `/node_modules/` are not. Chrome, Firefox and Safari stacks are parsed.
 - **Breadcrumbs (automatic, both on by default):** history navigation (`pushState`, `replaceState`, back and forward, hash changes) with masked URLs, and **failed** `fetch` calls only (status 400+ or a network error: method, masked URL, status). Never the console, clicks or typed text. Turn them off with `breadcrumbs: { navigation: false, fetch: false }`.
-- **Delivery:** a CORS "simple" request (`text/plain`, no custom header, no preflight, `credentials: 'omit'`), with `keepalive` for bodies up to 60 kB. When the page is hidden or closed (`visibilitychange`, `pagehide`), what is still waiting, including events in a retry backoff, goes through `navigator.sendBeacon`. Rate limits (429) are respected there too. A beacon cannot leave cookies out, so it carries whatever cookies the browser holds for the Sentinel origin; Sentinel's ingestion ignores them.
+- **Delivery:** a CORS "simple" request (`text/plain`, no custom header, no preflight, `credentials: 'omit'`), with `keepalive` for bodies up to 60 kB. When the page is closed (`pagehide`), what is still waiting, including events in a retry backoff, goes out as `keepalive` fetches without cookies. When it only turns hidden (a tab switch), only what may be sent now goes; events in a backoff stay for the retry. Rate limits (429) are always respected. Browsers whose fetch has no `keepalive` (Firefox before 133) use `navigator.sendBeacon` instead, which carries whatever cookies the browser holds for the Sentinel origin; Sentinel's ingestion ignores them.
 - **Content Security Policy:** allow the Sentinel origin in `connect-src`, for example `connect-src 'self' https://sentinel.example.com`. `fetch` and `sendBeacon` both use `connect-src`.
 - **Consent:** by default events are sent right away (`consent: 'notRequired'`). Where you need the visitor's consent first, pass `consent: 'required'`: events wait in memory (the last 10) until `Sentinel.grantConsent()`, and `Sentinel.revokeConsent()` stops sending and drops what was waiting. Nothing is stored between page loads, so call `grantConsent()` on each load once your consent banner says yes.
-- **Size:** about 7.2 KiB gzip once bundled and minified; CI fails above 8 KiB (`npm run size`).
+- **Size:** about 7.5 KiB gzip once bundled and minified; CI fails above 8 KiB (`npm run size`).
 
 ## Node (22+)
 
@@ -75,7 +75,7 @@ await Sentinel.flush(2000); // optional: wait for delivery
 - **Privacy by default:**
   - no request body, no client IP;
   - request headers are an **allowlist** (`accept*`, `cache-control`, `content-*`, `host`, `origin`, `referer`, `user-agent`, `x-request-id`, `x-correlation-id`, `cf-ray`, `x-forwarded-proto`, `x-forwarded-host`). Everything else is dropped: `Authorization`, cookies, API keys, every client-IP header;
-  - secret-looking query values (token, key, secret, password, auth, signature, session, jwt…) are masked in the URL and in `Referer`/`Origin`;
+  - secret-looking query values (token, key, secret, password, auth, signature, session, jwt…, and the one-time `code`, `otp`, `ticket` and `nonce` of sign-in callbacks) are masked in the URL and in `Referer`/`Origin`;
   - file paths: under the working directory they become relative; under the home directory they start with `~`; there is never an `abs_path`;
   - `beforeSend` can change or drop any event; add the headers you need there.
 - **Per-request context:** pass `{ tags, user, request, contexts, fingerprint, level }` as the second argument of `capture`. The shared scope (`setTag`, `setUser`) is for things that hold for the whole process.

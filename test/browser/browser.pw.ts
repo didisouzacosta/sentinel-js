@@ -153,7 +153,12 @@ test('breadcrumbs: failed fetch and navigation only, never the console', async (
 	expect(JSON.stringify(events())).not.toContain('typed secret');
 });
 
-test('closing the page hands waiting events to sendBeacon', async ({ page }) => {
+test('closing the page sends waiting events as keepalive fetches without cookies', async ({
+	page,
+}) => {
+	await page
+		.context()
+		.addCookies([{ name: 'session', value: 'secret-cookie', url: servers.pageOrigin }]);
 	servers.failNext(1);
 	await open(page);
 	await run(page, 'throwLater', 'first, hits a 503');
@@ -162,17 +167,37 @@ test('closing the page hands waiting events to sendBeacon', async ({ page }) => 
 	// The queue now waits 30 s; leaving the page must not lose either event.
 	await page.goto('about:blank');
 	const received = await waitForEnvelopes(3);
-	const beacons = received.slice(1);
-	expect(beacons.map((r) => r.headers['sec-fetch-mode'])).toEqual(['no-cors', 'no-cors']);
-	expect(beacons.map((r) => r.headers['content-type'])).toEqual([
+	const exits = received.slice(1);
+	expect(exits.map((r) => r.headers['sec-fetch-mode'])).toEqual(['cors', 'cors']);
+	expect(exits.map((r) => r.headers.cookie)).toEqual([undefined, undefined]);
+	expect(exits.map((r) => r.headers['content-type'])).toEqual([
 		'text/plain;charset=UTF-8',
 		'text/plain;charset=UTF-8',
 	]);
-	expect(beacons.map((r) => parseEnvelope(r.body).header.dsn)).toEqual([servers.dsn, servers.dsn]);
+	expect(exits.map((r) => parseEnvelope(r.body).header.dsn)).toEqual([servers.dsn, servers.dsn]);
 	expect(events().map((e) => e.exception?.values[0]?.value)).toEqual([
 		'first, hits a 503',
 		'first, hits a 503',
 		'second, waits for the backoff',
+	]);
+});
+
+test('a tab switch during an outage keeps events for the retry', async ({ page }) => {
+	servers.failNext(1);
+	await open(page);
+	await run(page, 'throwLater', 'waits for the retry');
+	await waitForEnvelopes(1);
+	await page.evaluate(() => {
+		Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+		document.dispatchEvent(new Event('visibilitychange'));
+	});
+	await page.waitForTimeout(300);
+	expect(envelopes()).toHaveLength(1);
+	await page.goto('about:blank');
+	await waitForEnvelopes(2);
+	expect(events().map((e) => e.exception?.values[0]?.value)).toEqual([
+		'waits for the retry',
+		'waits for the retry',
 	]);
 });
 

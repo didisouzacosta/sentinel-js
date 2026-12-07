@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { parseDsn } from '../../src/envelope/dsn.ts';
 import { parseRetryAfter } from '../../src/transport/retry-after.ts';
-import { DEFAULT_RATE_LIMIT_MS, sendEnvelope } from '../../src/transport/transport.ts';
+import {
+	DEFAULT_RATE_LIMIT_MS,
+	KEEPALIVE_MAX_BYTES,
+	releaseKeepalive,
+	reserveKeepalive,
+	sendEnvelope,
+} from '../../src/transport/transport.ts';
 import { SDK_VERSION } from '../../src/version.ts';
 import { fakeFetch } from '../support/fakes.ts';
 
@@ -32,6 +38,18 @@ describe('sendEnvelope', () => {
 			'X-Sentry-Auth': `Sentry sentry_version=7, sentry_client=sentinel.javascript/${SDK_VERSION}, sentry_key=pubkey`,
 		});
 		expect(request?.body).toBe('body');
+	});
+
+	it('keeps keepalive bodies within the 64 KiB budget for requests in flight', async () => {
+		expect(reserveKeepalive(KEEPALIVE_MAX_BYTES - 10)).toBe(true);
+		const { fetch, requests } = fakeFetch();
+		await sendEnvelope(fetch, dsn, 'x'.repeat(100), now, 'simple');
+		expect(requests[0]?.init.keepalive).toBe(false);
+		releaseKeepalive(KEEPALIVE_MAX_BYTES - 10);
+		await sendEnvelope(fetch, dsn, 'x'.repeat(100), now, 'simple');
+		expect(requests[1]?.init.keepalive).toBe(true);
+		expect(reserveKeepalive(KEEPALIVE_MAX_BYTES)).toBe(true); // released after the send
+		releaseKeepalive(KEEPALIVE_MAX_BYTES);
 	});
 
 	it('sends without a timeout signal where AbortSignal.timeout is missing (Safari 15)', async () => {

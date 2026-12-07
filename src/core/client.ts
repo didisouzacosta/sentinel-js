@@ -94,10 +94,11 @@ export class Client {
 		return this.#queue.flush(timeoutMs, retryNow);
 	}
 
-	/** Sends what is waiting through `send(url, body)` (`navigator.sendBeacon`); see `DeliveryQueue.drainSync`. */
-	drainSync(send: (url: string, body: string) => boolean): number {
-		return this.#queue.drainSync(({ event, payload }) =>
-			send(this.#deps.dsn.envelopeUrl, this.#envelope(event, payload)),
+	/** Sends what is waiting through `send(url, body)`, synchronously; see `DeliveryQueue.drainSync`. */
+	drainSync(send: (url: string, body: string) => boolean, ignoreBackoff = true): number {
+		return this.#queue.drainSync(
+			({ event, payload }) => send(this.#deps.dsn.envelopeUrl, this.#envelope(event, payload)),
+			ignoreBackoff,
 		);
 	}
 

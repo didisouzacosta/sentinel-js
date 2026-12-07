@@ -14,6 +14,8 @@ const PAGE = 'https://app.example.com/orders?id=7&token=abc#tab';
 
 interface FakePage extends BrowserLike {
 	beacons: Array<{ url: string; body: string }>;
+	/** Every call to the page's fetch, including the SDK's sends as the page hides or closes. */
+	fetchCalls: Array<{ url: string; init: RequestInit | undefined }>;
 	pageFetchAnswers: Array<Response | Error>;
 	location: { href: string; origin: string };
 	document: EventTarget & { visibilityState: string };
@@ -44,12 +46,14 @@ function fakePage(): FakePage {
 				page.location.href = new URL(String(url), page.location.href).href;
 			},
 		},
-		fetch: async () => {
+		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+			page.fetchCalls.push({ url: String(input instanceof Request ? input.url : input), init });
 			const next = page.pageFetchAnswers.shift();
 			if (next instanceof Error) throw next;
 			return next ?? new Response('ok');
 		},
 		beacons: [],
+		fetchCalls: [],
 		pageFetchAnswers: [],
 	} as FakePage;
 	return page;
@@ -184,7 +188,7 @@ describe('browser entry', () => {
 		});
 	});
 
-	it('hands what is waiting to sendBeacon on pagehide and when the page turns hidden', async () => {
+	it('on pagehide, sends what waits in a backoff as keepalive fetches without cookies', async () => {
 		const { page, sentinel, requests } = setup([new Response('', { status: 503 })]);
 		current = sentinel;
 		sentinel.start({ dsn: DSN });
@@ -193,20 +197,66 @@ describe('browser entry', () => {
 		sentinel.capture(new Error('second'));
 		dispatch(page, new Event('pagehide'));
 		expect(requests).toHaveLength(1);
-		expect(page.beacons.map((b) => b.url)).toEqual([
+		expect(page.beacons).toHaveLength(0);
+		expect(page.fetchCalls.map((c) => c.url)).toEqual([
 			'https://sentinel.example.com/api/4/envelope/',
 			'https://sentinel.example.com/api/4/envelope/',
 		]);
-		const values = page.beacons.map(
-			(b) => (eventOf(b.body).exception as { values: Array<{ value: string }> }).values[0]?.value,
+		const init = page.fetchCalls[0]?.init;
+		expect(init).toMatchObject({
+			method: 'POST',
+			headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+			credentials: 'omit',
+			keepalive: true,
+		});
+		const bodies = page.fetchCalls.map((c) => String(c.init?.body));
+		const values = bodies.map(
+			(b) => (eventOf(b).exception as { values: Array<{ value: string }> }).values[0]?.value,
 		);
 		expect(values).toEqual(['first', 'second']);
-		expect(JSON.parse(page.beacons[0]?.body.split('\n')[0] ?? '{}').dsn).toBe(DSN);
+		expect(JSON.parse(bodies[0]?.split('\n')[0] ?? '{}').dsn).toBe(DSN);
+		// Nothing goes twice, and the exit sends add no fetch breadcrumbs.
+		dispatch(page, new Event('pagehide'));
+		expect(page.fetchCalls).toHaveLength(2);
+	});
 
-		sentinel.capture(new Error('third'));
+	it('when the page turns hidden, waits out a network backoff; closing then sends once', async () => {
+		const { page, sentinel } = setup([new Response('', { status: 503 })]);
+		current = sentinel;
+		sentinel.start({ dsn: DSN });
+		sentinel.capture(new Error('first'));
+		await settle();
 		page.document.visibilityState = 'hidden';
 		page.document.dispatchEvent(new Event('visibilitychange'));
-		expect(page.beacons).toHaveLength(3);
+		expect(page.fetchCalls).toHaveLength(0);
+		dispatch(page, new Event('pagehide'));
+		dispatch(page, new Event('pagehide'));
+		expect(page.fetchCalls).toHaveLength(1);
+	});
+
+	it('uses sendBeacon where fetch has no keepalive', async () => {
+		const { page, sentinel } = setup([new Response('', { status: 503 })]);
+		current = sentinel;
+		delete page.fetch;
+		sentinel.start({ dsn: DSN });
+		sentinel.capture(new Error('first'));
+		await settle();
+		dispatch(page, new Event('pagehide'));
+		expect(page.beacons.map((b) => b.url)).toEqual([
+			'https://sentinel.example.com/api/4/envelope/',
+		]);
+	});
+
+	it('keeps events waiting for consent on the page when it closes', async () => {
+		const { page, sentinel, requests } = setup();
+		current = sentinel;
+		sentinel.start({ dsn: DSN, consent: 'required' });
+		sentinel.capture(new Error('private until consent'));
+		dispatch(page, new Event('pagehide'));
+		await settle();
+		expect(page.fetchCalls).toHaveLength(0);
+		expect(page.beacons).toHaveLength(0);
+		expect(requests).toHaveLength(0);
 	});
 
 	it('records failed fetch calls as breadcrumbs, masked, and skips its own requests', async () => {
@@ -219,6 +269,8 @@ describe('browser entry', () => {
 			new Response('', { status: 502 }),
 			new Error('offline'),
 			new DOMException('The user aborted a request.', 'AbortError'),
+			new Response('', { status: 409 }),
+			new Response('', { status: 422 }),
 			new Response('', { status: 500 }),
 		);
 		const pageFetch = page.fetch as NonNullable<BrowserLike['fetch']>;
@@ -227,6 +279,8 @@ describe('browser entry', () => {
 		await pageFetch(new URL('https://api.example.com/orders'), { method: 'post' });
 		await pageFetch('/api/down').catch(() => {});
 		await pageFetch('/api/cancelled').catch(() => {});
+		await pageFetch(new Request('https://app.example.com/api/items', { method: 'DELETE' }));
+		await pageFetch(new Request('https://app.example.com/api/items'), { method: 'patch' });
 		await pageFetch('https://sentinel.example.com/api/4/envelope/');
 		await settle();
 		sentinel.capture(new Error('after'));
@@ -248,6 +302,16 @@ describe('browser entry', () => {
 				{ method: 'POST', url: 'https://api.example.com/orders', status_code: 502 },
 			],
 			['fetch', 'error', { method: 'GET', url: 'https://app.example.com/api/down' }],
+			[
+				'fetch',
+				'warning',
+				{ method: 'DELETE', url: 'https://app.example.com/api/items', status_code: 409 },
+			],
+			[
+				'fetch',
+				'warning',
+				{ method: 'PATCH', url: 'https://app.example.com/api/items', status_code: 422 },
+			],
 		]);
 	});
 
@@ -276,6 +340,21 @@ describe('browser entry', () => {
 		dispatch(page, errorEvent({ error: new Error('after close'), message: 'x' }));
 		await settle();
 		expect(requests).toHaveLength(1);
+	});
+
+	it('a wrapper another script wrapped again goes quiet after close', async () => {
+		const { page, sentinel, requests } = setup();
+		current = sentinel;
+		sentinel.start({ dsn: DSN });
+		const ours = page.history.pushState;
+		page.history.pushState = (...args: unknown[]) => ours(...args); // a router wraps it after us
+		await sentinel.close(10);
+		sentinel.start({ dsn: DSN });
+		page.history.pushState({}, '', '/next');
+		sentinel.capture(new Error('after restart'));
+		await settle();
+		const crumbs = eventOf(requests[0]?.body ?? '').breadcrumbs as Array<Record<string, unknown>>;
+		expect(crumbs.filter((c) => c.category === 'navigation')).toHaveLength(1);
 	});
 
 	it('turns the automatic breadcrumbs off on request', () => {
