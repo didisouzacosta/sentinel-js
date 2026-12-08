@@ -3,7 +3,7 @@ import type { Level, Mechanism } from '../model/event.ts';
 import type { FilenameNormalizer, InAppRule } from '../stack/parse.ts';
 import { type Clock, systemClock } from '../transport/queue.ts';
 import type { FetchLike, RequestMode } from '../transport/transport.ts';
-import { Client } from './client.ts';
+import { Client, type ClientDeps } from './client.ts';
 import { type CaptureContext, isMessageInput, type SentinelOptions } from './options.ts';
 import type { RequestInput } from './privacy.ts';
 import { type BreadcrumbInput, type Primitive, Scope } from './scope.ts';
@@ -25,6 +25,11 @@ export interface RuntimeAdapter<O extends SentinelOptions = SentinelOptions> {
 	requestMode?: RequestMode;
 	/** Used when `options.consent` is not set. Default `notRequired`. */
 	defaultConsent?: 'required' | 'notRequired';
+	/**
+	 * Builds the client instead of a plain `Client` (React Native: a
+	 * `PersistentClient` when the app passes storage). Called once by `start`.
+	 */
+	createClient?: (options: O, deps: ClientDeps) => Client;
 	/** Installs the runtime's hooks for unhandled errors; returns the function that removes them. */
 	install?: (hooks: RuntimeHooks, options: O) => () => void;
 }
@@ -45,6 +50,8 @@ export interface RuntimeHooks {
 	 * network backoff; never during a rate limit.
 	 */
 	drainSync: (send: (url: string, body: string) => boolean, ignoreBackoff?: boolean) => number;
+	/** Settles once the events an earlier launch saved are back in the queue (at once without a store). */
+	restored: () => Promise<void>;
 }
 
 export interface SentinelApi<O extends SentinelOptions = SentinelOptions> {
@@ -127,8 +134,16 @@ export function forgetCaptured(error: unknown): void {
 	if (typeof error === 'object' && error !== null) captured.delete(error);
 }
 
-function defaultEventId(): string {
-	return crypto.randomUUID().replace(/-/g, '');
+/**
+ * 32 hex characters. Hermes (React Native) has no `crypto.randomUUID`:
+ * there it uses `Math.random` (an event id only has to be unique, not secret).
+ */
+export function defaultEventId(): string {
+	const c = (globalThis as { crypto?: Partial<Crypto> }).crypto;
+	if (c?.randomUUID) return c.randomUUID().replace(/-/g, '');
+	let id = '';
+	for (let i = 0; i < 32; i++) id += Math.floor(Math.random() * 16).toString(16);
+	return id;
 }
 
 /** Builds the `Sentinel` facade for one runtime. Every public method is guarded: none throws (R13). */
@@ -193,7 +208,9 @@ export function createSentinel<O extends SentinelOptions = SentinelOptions>(
 				if (adapter.requestMode) deps.requestMode = adapter.requestMode;
 				const { defaultRequest } = adapter;
 				if (defaultRequest) deps.defaultRequest = () => guard(undefined, defaultRequest);
-				client = new Client(options, deps);
+				client = adapter.createClient
+					? adapter.createClient(options, deps)
+					: new Client(options, deps);
 				started.push(api as SentinelApi);
 				if (adapter.install && options.captureUnhandled !== false) {
 					uninstall = adapter.install(
@@ -210,6 +227,7 @@ export function createSentinel<O extends SentinelOptions = SentinelOptions>(
 							addBreadcrumb: (breadcrumb) => api.addBreadcrumb(breadcrumb),
 							drainSync: (send, ignoreBackoff) =>
 								guard(0, () => (client ? client.drainSync(send, ignoreBackoff) : 0)),
+							restored: () => client?.restored ?? Promise.resolve(),
 						},
 						options,
 					);

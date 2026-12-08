@@ -86,6 +86,8 @@ function parseLine(
 		fn = rest.slice(0, open);
 		location = rest.slice(open + 2, -1);
 	}
+	// Hermes bytecode (React Native release builds): `at fn (address at /…/main.jsbundle:1:1234)`.
+	if (location.startsWith('address at ')) location = location.slice('address at '.length);
 	// `eval at outer (file:1:2), <anonymous>:3:4`: the code that ran is the last location.
 	if (location.startsWith('eval at ')) {
 		const comma = location.lastIndexOf(', ');

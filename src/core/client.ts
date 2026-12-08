@@ -10,7 +10,7 @@ import type { CaptureContext, SentinelOptions } from './options.ts';
 import { type RequestInput, sanitizeRequest } from './privacy.ts';
 import type { Scope } from './scope.ts';
 
-interface QueuedEvent {
+export interface QueuedEvent {
 	event: SentinelEvent;
 	payload: string;
 }
@@ -36,6 +36,8 @@ export interface ClientDeps {
 	clock: Clock;
 	newEventId: () => string;
 	warn: (message: string) => void;
+	/** Called after the events not yet sent change (React Native saves them: `PersistentClient`). */
+	onChange?: () => void;
 }
 
 /** Builds events from the scope and a capture, and hands them to the delivery queue. */
@@ -46,6 +48,8 @@ export class Client {
 	#consented: boolean;
 	/** Events captured before consent, oldest first. */
 	#pending: QueuedEvent[] = [];
+	/** Settles once events saved by an earlier launch are queued (`PersistentClient`). */
+	restored: Promise<void> = Promise.resolve();
 
 	constructor(options: SentinelOptions, deps: ClientDeps) {
 		this.#options = options;
@@ -70,7 +74,22 @@ export class Client {
 				),
 		};
 		if (options.maxQueue !== undefined) queueOptions.maxQueue = options.maxQueue;
+		if (deps.onChange) queueOptions.onChange = deps.onChange;
 		this.#queue = new DeliveryQueue(queueOptions);
+	}
+
+	/** Every event not yet sent, oldest first: waiting for consent, queued, in flight. */
+	unsent(): QueuedEvent[] {
+		return [...this.#pending, ...this.#queue.snapshot()];
+	}
+
+	/** Puts back events an earlier launch saved, ahead of the newer ones. */
+	restoreUnsent(items: QueuedEvent[]): void {
+		if (this.#consented) this.#queue.restore(items);
+		else {
+			this.#pending = [...items, ...this.#pending].slice(-MAX_PENDING_CONSENT);
+			this.#deps.onChange?.();
+		}
 	}
 
 	/** Builds and queues an error event. Returns its id, or `''` when `beforeSend` dropped it. */
@@ -112,7 +131,7 @@ export class Client {
 		this.#consented = true;
 		const pending = this.#pending;
 		this.#pending = [];
-		for (const item of pending) this.#queue.enqueue(item);
+		this.#queue.restore(pending);
 	}
 
 	/** Stops sending and forgets every event not yet sent. */
@@ -120,6 +139,7 @@ export class Client {
 		this.#consented = false;
 		this.#pending = [];
 		this.#queue.clear();
+		this.#deps.onChange?.();
 	}
 
 	close(): void {
@@ -207,6 +227,7 @@ export class Client {
 		else {
 			this.#pending.push(item);
 			if (this.#pending.length > MAX_PENDING_CONSENT) this.#pending.shift();
+			this.#deps.onChange?.();
 		}
 		return final.event_id;
 	}

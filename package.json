@@ -1,7 +1,7 @@
 {
 	"name": "@didisouzacosta/sentinel",
 	"version": "0.3.0",
-	"description": "Our own JavaScript SDK for sending errors from browsers, React, Astro, Node, Deno and Cloudflare Workers to Sentinel. No dependencies.",
+	"description": "Our own JavaScript SDK for sending errors from browsers, React, React Native, Astro, Node, Deno and Cloudflare Workers to Sentinel. No dependencies.",
 	"keywords": [
 		"sentinel",
 		"error-tracking",
@@ -13,7 +13,8 @@
 		"node",
 		"hono",
 		"react",
-		"astro"
+		"astro",
+		"react-native"
 	],
 	"license": "MIT",
 	"homepage": "https://github.com/didisouzacosta/sentinel-js#readme",
@@ -30,10 +31,14 @@
 	},
 	"sideEffects": false,
 	"peerDependencies": {
-		"react": ">=18"
+		"react": ">=18",
+		"react-native": ">=0.76"
 	},
 	"peerDependenciesMeta": {
 		"react": {
+			"optional": true
+		},
+		"react-native": {
 			"optional": true
 		}
 	},
@@ -75,6 +80,10 @@
 			"types": "./dist/runtime/react.d.ts",
 			"default": "./dist/runtime/react.js"
 		},
+		"./react-native": {
+			"types": "./dist/runtime/react-native.d.ts",
+			"default": "./dist/runtime/react-native.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"typesVersions": {
@@ -99,6 +108,9 @@
 			],
 			"react": [
 				"./dist/runtime/react.d.ts"
+			],
+			"react-native": [
+				"./dist/runtime/react-native.d.ts"
 			]
 		}
 	},
@@ -111,14 +123,15 @@
 		"prepare": "npm run build",
 		"lint": "biome ci .",
 		"format": "biome check --write .",
-		"typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.workers.json --noEmit",
+		"typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.workers.json --noEmit && tsc -p expo/tsconfig.json --noEmit",
 		"test": "vitest run",
 		"test:workerd": "vitest run --config vitest.workers.config.ts",
 		"test:deno": "deno test --no-npm --allow-run --allow-net=127.0.0.1 --allow-read test/runtime/deno.test.ts",
 		"prepublishOnly": "npm run lint && npm run typecheck && npm test && npm run check:package",
 		"check:package": "node scripts/check-package.mjs",
 		"test:browser": "playwright test",
-		"size": "node scripts/size.mjs"
+		"size": "node scripts/size.mjs",
+		"build:expo": "node -e \"require('node:fs').rmSync('expo/dist',{recursive:true,force:true})\" && tsc -p expo/tsconfig.build.json && node -e \"require('node:fs').writeFileSync('expo/dist/package.json','{\\\"type\\\":\\\"module\\\"}\\n')\""
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.9",
@@ -129,9 +142,13 @@
 		"@types/react": "^19.3.3",
 		"@types/react-dom": "^19.3.0",
 		"esbuild": "^0.28.2",
+		"expo": "^58.1.1",
+		"expo-constants": "^58.0.16",
+		"expo-file-system": "^58.0.16",
 		"hono": "^4.13.23",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",
+		"react-native": "^0.88.2",
 		"typescript": "^7.0.2",
 		"vitest": "^5.1.2"
 	}

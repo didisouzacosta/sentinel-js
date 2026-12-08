@@ -1,7 +1,7 @@
 // AC6: packs the npm tarball, installs it in a clean folder and imports each
 // entry in its runtime. Run with `npm run check:package` (needs Node and Deno).
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -52,11 +52,14 @@ try {
 	for (const field of ['dependencies', 'optionalDependencies']) {
 		if (installed[field] && Object.keys(installed[field]).length) fail(`the package has ${field}`);
 	}
-	// W5: React is the only peer, optional, for the /react entry alone.
-	const peers = Object.keys(installed.peerDependencies ?? {});
-	if (peers.join() !== 'react') fail(`unexpected peerDependencies: ${peers.join(', ')}`);
-	if (installed.peerDependenciesMeta?.react?.optional !== true)
-		fail('the react peer is not optional');
+	// W5, R1: React and React Native are the only peers, optional, for /react and /react-native alone.
+	const peers = Object.keys(installed.peerDependencies ?? {}).sort();
+	if (peers.join() !== 'react,react-native')
+		fail(`unexpected peerDependencies: ${peers.join(', ')}`);
+	for (const peer of peers) {
+		if (installed.peerDependenciesMeta?.[peer]?.optional !== true)
+			fail(`the ${peer} peer is not optional`);
+	}
 
 	// Node: the Node, Workers (web APIs only), Hono, browser and Astro entries, and the root.
 	writeFileSync(
@@ -88,6 +91,26 @@ console.log('react ok');
 `,
 	);
 	process.stdout.write(run('node', ['react.mjs']));
+
+	// React Native: the entry imports only `react-native` (a stand-in here: the real one is Flow source).
+	const fakeReactNative = join(work, 'node_modules/react-native');
+	mkdirSync(fakeReactNative, { recursive: true });
+	writeFileSync(
+		join(fakeReactNative, 'package.json'),
+		JSON.stringify({ name: 'react-native', version: '0.0.0', type: 'module', main: 'index.js' }),
+	);
+	writeFileSync(
+		join(fakeReactNative, 'index.js'),
+		"export const Platform = { OS: 'ios', Version: '27.0', constants: {} };\nexport const AppState = { addEventListener: () => ({ remove() {} }) };\n",
+	);
+	writeFileSync(
+		join(work, 'react-native.mjs'),
+		`import { Sentinel, bundleFileName } from '@didisouzacosta/sentinel/react-native';
+if (typeof Sentinel.start !== 'function' || bundleFileName('/a/App.app/main.jsbundle') !== 'main.jsbundle') throw new Error('react-native exports');
+console.log('react-native ok');
+`,
+	);
+	process.stdout.write(run('node', ['react-native.mjs']));
 
 	// Deno: the Deno entry from the same installed package, with no permission at all.
 	writeFileSync(

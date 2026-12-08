@@ -16,6 +16,7 @@
 		"react": "npm:react@^19"
 	},
 	"publish": {
-		"include": ["src", "README.md", "LICENSE", "CHANGELOG.md"]
+		"include": ["src", "README.md", "LICENSE", "CHANGELOG.md"],
+		"exclude": ["src/runtime/react-native.ts"]
 	}
 }

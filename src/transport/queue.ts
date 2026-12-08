@@ -37,6 +37,12 @@ export interface DeliveryQueueOptions<T> {
 	maxQueue?: number;
 	/** Called for items dropped without being delivered (full queue or 4xx). */
 	onDrop?: (item: T, reason: 'queue_full' | 'rejected') => void;
+	/**
+	 * Called after the items not yet delivered change (added, delivered,
+	 * dropped, cleared), synchronously: React Native writes `snapshot()` to
+	 * the app's storage so a crash does not lose them.
+	 */
+	onChange?: () => void;
 }
 
 /**
@@ -50,6 +56,7 @@ export class DeliveryQueue<T> {
 	readonly #clock: Clock;
 	readonly #maxQueue: number;
 	readonly #onDrop: ((item: T, reason: 'queue_full' | 'rejected') => void) | undefined;
+	readonly #onChange: (() => void) | undefined;
 	/** Waiting items, oldest first. The one being sent is in `#inFlight`, not here. */
 	#items: T[] = [];
 	#inFlight: T | null = null;
@@ -71,6 +78,20 @@ export class DeliveryQueue<T> {
 		const max = Number(options.maxQueue ?? DEFAULT_MAX_QUEUE);
 		this.#maxQueue = Number.isFinite(max) && max >= 1 ? Math.floor(max) : DEFAULT_MAX_QUEUE;
 		this.#onDrop = options.onDrop;
+		this.#onChange = options.onChange;
+	}
+
+	/** Items not yet delivered, oldest first, the one being sent included (it may still fail). */
+	snapshot(): T[] {
+		return this.#inFlight === null ? [...this.#items] : [this.#inFlight, ...this.#items];
+	}
+
+	#changed(): void {
+		try {
+			this.#onChange?.();
+		} catch {
+			// persistence must never break delivery
+		}
 	}
 
 	/** Items not yet delivered, including the one being sent. */
@@ -81,15 +102,31 @@ export class DeliveryQueue<T> {
 	enqueue(item: T): void {
 		this.#items.push(item);
 		this.#trim();
+		this.#changed();
+		this.#pump(false);
+	}
+
+	/**
+	 * Puts items saved by an earlier run in front of what is waiting (they
+	 * are older), keeping at most `maxQueue`.
+	 */
+	restore(items: T[]): void {
+		if (items.length === 0) return;
+		this.#items = [...items, ...this.#items];
+		this.#trim();
+		this.#changed();
 		this.#pump(false);
 	}
 
 	/** Keeps at most `maxQueue` waiting items, dropping the oldest (never the one in flight). */
-	#trim(): void {
+	#trim(): boolean {
+		let trimmed = false;
 		while (this.#items.length > this.#maxQueue) {
 			const dropped = this.#items.shift();
+			trimmed = true;
 			if (dropped !== undefined) this.#onDrop?.(dropped, 'queue_full');
 		}
+		return trimmed;
 	}
 
 	/**
@@ -156,18 +193,21 @@ export class DeliveryQueue<T> {
 		}
 		// Anything enqueued while sending goes after what stayed.
 		this.#items = [...kept, ...this.#items];
-		this.#trim();
+		const trimmed = this.#trim();
 		const taken = waiting.length - kept.length;
+		if (taken > 0 || trimmed) this.#changed();
 		if (taken > 0) this.#notifyIdle();
 		return taken;
 	}
 
 	/** Drops everything and stops retrying (used by `Sentinel.close`). A send in flight is not retried. */
 	clear(): void {
+		const had = this.size > 0;
 		this.#items = [];
 		this.#generation++;
 		if (this.#timer !== null) this.#clock.clearTimeout(this.#timer);
 		this.#timer = null;
+		if (had) this.#changed();
 		this.#notifyIdle();
 	}
 
@@ -209,7 +249,7 @@ export class DeliveryQueue<T> {
 		if (this.#inFlight !== null) {
 			this.#items.unshift(this.#inFlight);
 			this.#inFlight = null;
-			this.#trim();
+			if (this.#trim()) this.#changed();
 		}
 		this.#sending = null;
 	}
@@ -259,15 +299,17 @@ export class DeliveryQueue<T> {
 			const requeue = () => {
 				if (generation !== this.#generation) return; // cleared while it was being sent
 				this.#items.unshift(item);
-				this.#trim();
+				if (this.#trim()) this.#changed();
 			};
 			switch (result.kind) {
 				case 'accepted':
 					this.#backoffMs = 0;
 					this.#backoffUntil = 0;
+					this.#changed();
 					break;
 				case 'rejected':
 					this.#onDrop?.(item, 'rejected');
+					this.#changed();
 					break;
 				case 'rateLimited':
 					requeue();

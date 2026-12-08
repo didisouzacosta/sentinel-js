@@ -16,8 +16,10 @@ describe('SDK identity', () => {
 		expect(jsr.name).toBe(pkg.name);
 		expect(jsr.version).toBe(pkg.version);
 		expect(jsr.license).toBe(pkg.license);
+		// `/react-native` is npm only: it imports `react-native`, which JSR cannot resolve (R10).
+		const npmOnly = new Set(['./package.json', './react-native']);
 		expect(Object.keys(jsr.exports)).toEqual(
-			Object.keys(pkg.exports).filter((entry) => entry !== './package.json'),
+			Object.keys(pkg.exports).filter((entry) => !npmOnly.has(entry)),
 		);
 	});
 });

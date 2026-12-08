@@ -30,6 +30,7 @@ function setup(flushResult: Promise<boolean> = Promise.resolve(true)) {
 		},
 		addBreadcrumb: () => {},
 		drainSync: () => 0,
+		restored: () => Promise.resolve(),
 	};
 	const deno: DenoLike = {
 		version: { deno: '2.9.8' },
@@ -151,6 +152,7 @@ describe('Deno hooks', () => {
 				flush: () => Promise.resolve(true),
 				addBreadcrumb: () => {},
 				drainSync: () => 0,
+				restored: () => Promise.resolve(),
 			},
 		);
 		target.dispatchEvent(rejectionEvent(new Error('app handles it')));
@@ -235,6 +237,7 @@ describe('Deno hooks', () => {
 					},
 					addBreadcrumb: () => {},
 					drainSync: () => 0,
+					restored: () => Promise.resolve(),
 				},
 				true,
 			);
