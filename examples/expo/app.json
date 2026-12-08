@@ -1,0 +1,29 @@
+{
+	"expo": {
+		"name": "Sentinel Expo",
+		"slug": "sentinel-expo-example",
+		"version": "1.0.0",
+		"orientation": "portrait",
+		"icon": "./assets/icon.png",
+		"userInterfaceStyle": "light",
+		"ios": {
+			"supportsTablet": true,
+			"buildNumber": "1",
+			"bundleIdentifier": "dev.sentinel.expoexample"
+		},
+		"android": {
+			"adaptiveIcon": {
+				"backgroundColor": "#E6F4FE",
+				"foregroundImage": "./assets/android-icon-foreground.png",
+				"backgroundImage": "./assets/android-icon-background.png",
+				"monochromeImage": "./assets/android-icon-monochrome.png"
+			},
+			"predictiveBackGestureEnabled": false,
+			"versionCode": 1,
+			"package": "dev.sentinel.expoexample"
+		},
+		"web": {
+			"favicon": "./assets/favicon.png"
+		}
+	}
+}

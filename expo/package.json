@@ -1,0 +1,60 @@
+{
+	"name": "@didisouzacosta/sentinel-expo",
+	"version": "0.1.0",
+	"description": "Sentinel for Expo apps: JavaScript errors and promise rejections from React Native (Hermes), a queue saved across launches, and source maps uploaded without sentry-cli.",
+	"keywords": [
+		"sentinel",
+		"expo",
+		"react-native",
+		"hermes",
+		"error-tracking",
+		"source-maps"
+	],
+	"license": "MIT",
+	"homepage": "https://github.com/didisouzacosta/sentinel-js/tree/main/expo#readme",
+	"bugs": {
+		"url": "https://github.com/didisouzacosta/sentinel-js/issues"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/didisouzacosta/sentinel-js.git",
+		"directory": "expo"
+	},
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./app.plugin.js": "./app.plugin.js",
+		"./package.json": "./package.json"
+	},
+	"bin": {
+		"sentinel-expo": "./bin/sentinel-expo.mjs"
+	},
+	"files": [
+		"dist",
+		"bin",
+		"cli.mjs",
+		"plugin.cjs",
+		"app.plugin.js",
+		"README.md",
+		"CHANGELOG.md"
+	],
+	"engines": {
+		"node": ">=22"
+	},
+	"peerDependencies": {
+		"@didisouzacosta/sentinel": "^0.4.0",
+		"expo": ">=58.0.0",
+		"expo-constants": ">=58.0.0",
+		"expo-file-system": ">=58.0.0",
+		"react-native": ">=0.76"
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": false
+	}
+}

@@ -26,6 +26,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+      - run: npm run build:expo
+      - run: npm pack --dry-run ./expo
 
   package:
     name: Package (npm and JSR)

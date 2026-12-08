@@ -1,17 +1,18 @@
 # Sentinel JS
 
-Our own JavaScript SDK for sending errors from browsers, React and Astro apps, and server applications (Node, Deno and Cloudflare Workers) to [Sentinel](https://github.com/didisouzacosta/sentinel-lab). It has no dependency on any `@sentry/*` package, or on any other library (React is an optional peer of the `/react` entry). It is the JavaScript counterpart of [SentinelKit](https://github.com/didisouzacosta/sentinel-ios), the iOS SDK.
+Our own JavaScript SDK for sending errors from browsers, React and Astro apps, React Native and Expo apps, and server applications (Node, Deno and Cloudflare Workers) to [Sentinel](https://github.com/didisouzacosta/sentinel-lab). It has no dependency on any `@sentry/*` package, or on any other library (React and React Native are optional peers of the `/react` and `/react-native` entries). It is the JavaScript counterpart of [SentinelKit](https://github.com/didisouzacosta/sentinel-ios), the iOS SDK.
 
-> **Status: 0.3.0.** Browsers, React, Astro, Node, Deno, Cloudflare Workers and Hono work end to end against Sentinel. Bun should work through the Node entry but is not tested. Before 1.0, a minor version may change the API. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](https://github.com/didisouzacosta/sentinel-js/blob/main/docs/plano-sdk-js.md).
+> **Status: 0.4.0.** Browsers, React, Astro, React Native (Hermes), Node, Deno, Cloudflare Workers and Hono work end to end against Sentinel. Bun should work through the Node entry but is not tested. Before 1.0, a minor version may change the API. The plan, with decisions, requirements, acceptance criteria and phases, is in [`docs/plano-sdk-js.md`](https://github.com/didisouzacosta/sentinel-js/blob/main/docs/plano-sdk-js.md).
 
 ## Install
 
 ```bash
-npm install @didisouzacosta/sentinel     # browsers, Node, Bun, Cloudflare Workers
+npm install @didisouzacosta/sentinel     # browsers, Node, Bun, Cloudflare Workers, React Native
+npx expo install @didisouzacosta/sentinel-expo @didisouzacosta/sentinel expo-constants expo-file-system   # Expo
 deno add jsr:@didisouzacosta/sentinel    # Deno (or npm:@didisouzacosta/sentinel)
 ```
 
-No dependencies. Each runtime has its own entry: `/browser`, `/node`, `/deno`, `/cloudflare` and `/hono`, plus `/react` and `/astro` for those frameworks. Sentinel shows the DSN under Project settings → Client keys.
+No dependencies. Each runtime has its own entry: `/browser`, `/node`, `/deno`, `/cloudflare`, `/hono` and `/react-native`, plus `/react` and `/astro` for those frameworks. Expo apps use [`@didisouzacosta/sentinel-expo`](expo), a small package on top of `/react-native`. Sentinel shows the DSN under Project settings → Client keys.
 
 ## Browser
 
@@ -121,6 +122,49 @@ createRoot(document.getElementById('root')!, rootErrorHandlers()).render(<App />
 
 See [`examples/react`](examples/react) (Vite, React 19).
 
+## React Native and Expo
+
+**Expo** ([`@didisouzacosta/sentinel-expo`](expo)): add the config plugin, then start the SDK once in the app's entry file.
+
+```jsonc
+// app.json
+{ "expo": { "plugins": [["@didisouzacosta/sentinel-expo", { "dsn": "https://<key>@sentinel.example.com/<id>", "project": "my-app" }]] } }
+```
+
+```tsx
+// app/_layout.tsx
+import { Sentinel } from '@didisouzacosta/sentinel-expo';
+
+Sentinel.start(); // DSN, release and storage come from the app config
+// after the person agrees (consent defaults to 'required' on mobile):
+Sentinel.grantConsent();
+```
+
+Release builds have Hermes bytecode; upload its source map after each build so Sentinel shows the original files and lines:
+
+```bash
+SENTINEL_AUTH_TOKEN=wst_… npx sentinel-expo upload-sourcemaps
+```
+
+**React Native without Expo** (`@didisouzacosta/sentinel/react-native`): pass your own storage, release and DSN.
+
+```ts
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Sentinel } from '@didisouzacosta/sentinel/react-native';
+
+Sentinel.start({ dsn: 'https://…', release: 'my-app@1.4.0+52', storage: AsyncStorage });
+```
+
+- **Errors nobody caught** reach React Native's global handler (`ErrorUtils`). A fatal error is sent as `fatal` with `handled: false`: the SDK saves it, tries to send it for up to `fatalFlushMs` (2 s), and only then lets React Native end the app (or show the red screen in development). A non-fatal one is sent as `error`.
+- **Promise rejections nobody handled** are captured with Hermes, in release too (React Native only tracks them in development). In development they still reach the LogBox. Apps on JSC get no rejections.
+- **A queue that survives the crash:** with `storage` (`getItem`/`setItem`, synchronous or asynchronous: AsyncStorage, MMKV, a file), the queue, including what waits for consent, is saved on every change, up to 30 events and 1 MiB, and sent first on the next launch. The Expo package saves it in a file in the cache folder (out of backups) with synchronous writes, so a fatal error is on disk before the app ends. If the saved queue cannot be read, that launch keeps its events in memory and never overwrites the file. Without `storage` the queue lives in memory.
+- **Consent** defaults to `required`: nothing is sent before `Sentinel.grantConsent()`; `revokeConsent()` also deletes what is saved. Consent is not remembered between launches, so call `grantConsent()` after `start()` on each launch once the person has agreed; until then, saved events wait (up to `maxQueue`). Pass `consent: 'notRequired'` if your app does not need it.
+- **Coming back to the foreground** retries the queue at once; app state changes become `app.lifecycle` breadcrumbs.
+- **Context** says `os` (name and version), `device` (model and manufacturer on Android; `tv`, `car`, `watch` or `desk` when Android reports that UI mode; on iOS, the interface idiom: `phone`, `pad`, `tv`…) and `runtime` (Hermes, React Native version). Never a serial number, a build fingerprint or an install id.
+- **Stack frames** name the bundle (`main.jsbundle` on iOS, `index.android.bundle` on Android), without the device path: that is the `fileUrl` the source map is uploaded under. Without an uploaded map, a release build's frames point into the bytecode bundle.
+- **Not covered:** native crashes (on iOS, use [SentinelKit](https://github.com/didisouzacosta/sentinel-ios) alongside), source maps for development builds and EAS Update bundles.
+- **On npm only:** the entry imports `react-native`, which JSR cannot resolve.
+
 ## Node (22+)
 
 ```ts
@@ -220,7 +264,7 @@ export default withSentinel(
 - **Concurrency:** Workers run many requests in the same isolate, so pass per-request data in `capture`'s second argument (`request`, `tags`, `user`) rather than with `setTag`/`setUser`. A `Request` can be passed as is.
 - **During an outage,** each request only sends what may be sent now; a failed event is retried by the first request after its backoff ends, not by every request.
 - **Concurrent requests share one queue.** An event captured during request B can be sent while request A's `waitUntil` is open. If Sentinel takes longer than 10 s to answer and A's `waitUntil` ends mid-send, that send is given up after 15 s and its event is sent again by a later request (Sentinel ignores the duplicate), or lost if the isolate is evicted first.
-- **Stack frames** point into your bundle (`index.js:120`) until server-side source maps exist.
+- **Stack frames** point into your bundle (`index.js:120`); Sentinel maps them to your source once the bundle's source map is uploaded for the release (see Sentinel's Cloudflare Workers guide).
 
 ## Hono
 

@@ -1,0 +1,12 @@
+{
+	"extends": "../tsconfig.json",
+	"compilerOptions": {
+		"module": "Preserve",
+		"moduleResolution": "Bundler",
+		"paths": {
+			"@didisouzacosta/sentinel/react-native": ["../src/runtime/react-native.ts"]
+		}
+	},
+	"include": ["src"],
+	"exclude": []
+}

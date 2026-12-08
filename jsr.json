@@ -1,6 +1,6 @@
 {
 	"name": "@didisouzacosta/sentinel",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"license": "MIT",
 	"exports": {
 		".": "./src/index.ts",
@@ -16,6 +16,7 @@
 		"react": "npm:react@^19"
 	},
 	"publish": {
-		"include": ["src", "README.md", "LICENSE", "CHANGELOG.md"]
+		"include": ["src", "README.md", "LICENSE", "CHANGELOG.md"],
+		"exclude": ["src/runtime/react-native.ts"]
 	}
 }

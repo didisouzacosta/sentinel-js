@@ -37,6 +37,12 @@ export interface DeliveryQueueOptions<T> {
 	maxQueue?: number;
 	/** Called for items dropped without being delivered (full queue or 4xx). */
 	onDrop?: (item: T, reason: 'queue_full' | 'rejected') => void;
+	/**
+	 * Called after the items not yet delivered change (added, delivered,
+	 * dropped, cleared), synchronously: React Native writes `snapshot()` to
+	 * the app's storage so a crash does not lose them.
+	 */
+	onChange?: () => void;
 }
 
 /**
@@ -50,9 +56,12 @@ export class DeliveryQueue<T> {
 	readonly #clock: Clock;
 	readonly #maxQueue: number;
 	readonly #onDrop: ((item: T, reason: 'queue_full' | 'rejected') => void) | undefined;
+	readonly #onChange: (() => void) | undefined;
 	/** Waiting items, oldest first. The one being sent is in `#inFlight`, not here. */
 	#items: T[] = [];
 	#inFlight: T | null = null;
+	/** The `#generation` the item in flight was taken in: after `clear`, it is no longer anyone's. */
+	#inFlightGeneration = 0;
 	#generation = 0;
 	#sending: Promise<void> | null = null;
 	/** Identifies the current drain loop; an abandoned loop sees a newer value and stops touching state. */
@@ -71,6 +80,27 @@ export class DeliveryQueue<T> {
 		const max = Number(options.maxQueue ?? DEFAULT_MAX_QUEUE);
 		this.#maxQueue = Number.isFinite(max) && max >= 1 ? Math.floor(max) : DEFAULT_MAX_QUEUE;
 		this.#onDrop = options.onDrop;
+		this.#onChange = options.onChange;
+	}
+
+	/** Items not yet delivered, oldest first, the one being sent included (it may still fail). */
+	snapshot(): T[] {
+		return this.#inFlight === null || this.#inFlightGeneration !== this.#generation
+			? [...this.#items]
+			: [this.#inFlight, ...this.#items];
+	}
+
+	#changed(): void {
+		try {
+			this.#onChange?.();
+		} catch {
+			// persistence must never break delivery
+		}
+	}
+
+	/** How many items the queue keeps (`maxQueue`). */
+	get capacity(): number {
+		return this.#maxQueue;
 	}
 
 	/** Items not yet delivered, including the one being sent. */
@@ -81,15 +111,31 @@ export class DeliveryQueue<T> {
 	enqueue(item: T): void {
 		this.#items.push(item);
 		this.#trim();
+		this.#changed();
+		this.#pump(false);
+	}
+
+	/**
+	 * Puts items saved by an earlier run in front of what is waiting (they
+	 * are older), keeping at most `maxQueue`.
+	 */
+	restore(items: T[]): void {
+		if (items.length === 0) return;
+		this.#items = [...items, ...this.#items];
+		this.#trim();
+		this.#changed();
 		this.#pump(false);
 	}
 
 	/** Keeps at most `maxQueue` waiting items, dropping the oldest (never the one in flight). */
-	#trim(): void {
+	#trim(): boolean {
+		let trimmed = false;
 		while (this.#items.length > this.#maxQueue) {
 			const dropped = this.#items.shift();
+			trimmed = true;
 			if (dropped !== undefined) this.#onDrop?.(dropped, 'queue_full');
 		}
+		return trimmed;
 	}
 
 	/**
@@ -156,18 +202,21 @@ export class DeliveryQueue<T> {
 		}
 		// Anything enqueued while sending goes after what stayed.
 		this.#items = [...kept, ...this.#items];
-		this.#trim();
+		const trimmed = this.#trim();
 		const taken = waiting.length - kept.length;
+		if (taken > 0 || trimmed) this.#changed();
 		if (taken > 0) this.#notifyIdle();
 		return taken;
 	}
 
 	/** Drops everything and stops retrying (used by `Sentinel.close`). A send in flight is not retried. */
 	clear(): void {
+		const had = this.size > 0;
 		this.#items = [];
 		this.#generation++;
 		if (this.#timer !== null) this.#clock.clearTimeout(this.#timer);
 		this.#timer = null;
+		if (had) this.#changed();
 		this.#notifyIdle();
 	}
 
@@ -206,11 +255,12 @@ export class DeliveryQueue<T> {
 	#recoverStale(): void {
 		if (this.#sending === null || this.#clock.now() - this.#sendingSince <= STALE_SEND_MS) return;
 		this.#drainToken++;
-		if (this.#inFlight !== null) {
+		// An item taken before a clear() (revoked consent) stays dropped.
+		if (this.#inFlight !== null && this.#inFlightGeneration === this.#generation) {
 			this.#items.unshift(this.#inFlight);
-			this.#inFlight = null;
-			this.#trim();
+			if (this.#trim()) this.#changed();
 		}
+		this.#inFlight = null;
 		this.#sending = null;
 	}
 
@@ -247,6 +297,7 @@ export class DeliveryQueue<T> {
 			const item = this.#items.shift() as T;
 			const generation = this.#generation;
 			this.#inFlight = item;
+			this.#inFlightGeneration = generation;
 			this.#sendingSince = this.#clock.now();
 			let result: SendResult;
 			try {
@@ -257,17 +308,22 @@ export class DeliveryQueue<T> {
 			if (token !== this.#drainToken) return; // given up as stale; the item was already put back
 			this.#inFlight = null;
 			const requeue = () => {
-				if (generation !== this.#generation) return; // cleared while it was being sent
+				if (generation !== this.#generation) {
+					this.#changed(); // cleared while it was being sent: it stays dropped
+					return;
+				}
 				this.#items.unshift(item);
-				this.#trim();
+				if (this.#trim()) this.#changed();
 			};
 			switch (result.kind) {
 				case 'accepted':
 					this.#backoffMs = 0;
 					this.#backoffUntil = 0;
+					this.#changed();
 					break;
 				case 'rejected':
 					this.#onDrop?.(item, 'rejected');
+					this.#changed();
 					break;
 				case 'rateLimited':
 					requeue();

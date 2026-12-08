@@ -356,4 +356,26 @@ describe('DeliveryQueue', () => {
 		expect(calls).toBe(2);
 		expect(queue.size).toBe(0);
 	});
+
+	it('reports every change of what is not yet delivered, with the item in flight in the snapshot', async () => {
+		const clock = new FakeClock();
+		const { send } = scripted([{ kind: 'retryLater' }, { kind: 'rejected', status: 400 }]);
+		const snapshots: string[][] = [];
+		const queue: DeliveryQueue<string> = new DeliveryQueue({
+			send,
+			clock,
+			onChange: () => snapshots.push(queue.snapshot()),
+		});
+		queue.enqueue('a'); // retryLater: stays
+		await settle();
+		expect(queue.snapshot()).toEqual(['a']);
+		queue.restore(['old']); // older items go first
+		expect(queue.snapshot()).toEqual(['old', 'a']);
+		await clock.advance(INITIAL_BACKOFF_MS);
+		// `old` rejected (dropped), then `a` accepted.
+		expect(queue.snapshot()).toEqual([]);
+		expect(snapshots).toEqual([['a'], ['old', 'a'], ['a'], []]);
+		queue.clear(); // nothing left: no change to report
+		expect(snapshots).toHaveLength(4);
+	});
 });
