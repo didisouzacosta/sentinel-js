@@ -1,6 +1,6 @@
 {
 	"name": "@didisouzacosta/sentinel",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"description": "Our own JavaScript SDK for sending errors from browsers, React, React Native, Astro, Node, Deno and Cloudflare Workers to Sentinel. No dependencies.",
 	"keywords": [
 		"sentinel",

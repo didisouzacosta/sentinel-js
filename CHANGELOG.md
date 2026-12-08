@@ -4,6 +4,25 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-07
+
+### Added
+
+- `@didisouzacosta/sentinel/react-native` (React Native 0.76+, Hermes; npm only):
+  - errors nobody caught, from React Native's global handler: fatal ones as `fatal` (saved, then sent for up to `fatalFlushMs`, 2 s, before React Native's own handler ends the app), others as `error`, both `handled: false`;
+  - promise rejections nobody handled, through Hermes' tracker, in release builds too; in development they still reach the LogBox;
+  - `storage` (`getItem`/`setItem`, synchronous or asynchronous): the queue, consent-pending events included, is saved on every change (up to 30 events and 1 MiB) and sent first on the next launch; `revokeConsent()` deletes it;
+  - a retry when the app comes back to the foreground, and `app.lifecycle` breadcrumbs;
+  - `os`, `device` and `runtime` contexts without identifiers (no serial, fingerprint or install id);
+  - consent defaults to `required`;
+  - React Native is an optional peer dependency (`react-native >= 0.76`), imported by this entry only.
+- [`@didisouzacosta/sentinel-expo`](expo) 0.1.0, a separate package for Expo apps (see its changelog).
+
+### Changed
+
+- The stack parser reads Hermes frames (`at fn (address at …/main.jsbundle:1:1234)`).
+- Without `crypto.randomUUID` (Hermes), event ids come from `Math.random`.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added
@@ -98,7 +117,9 @@ First release, on npm and JSR, under the MIT license.
 - Frames from modules loaded from a URL (`https://jsr.io/…`, `https://deno.land/…`) and from Deno's npm cache are not marked in app.
 - `flush(timeoutMs, { retryNow: false })`: sends only what may be sent now and settles as soon as the queue can only wait (used after each Worker request).
 
-[Unreleased]: https://github.com/didisouzacosta/sentinel-js/compare/0.2.1...HEAD
+[Unreleased]: https://github.com/didisouzacosta/sentinel-js/compare/0.4.0...HEAD
+[0.4.0]: https://github.com/didisouzacosta/sentinel-js/compare/0.3.0...0.4.0
+[0.3.0]: https://github.com/didisouzacosta/sentinel-js/compare/0.2.1...0.3.0
 [0.2.1]: https://github.com/didisouzacosta/sentinel-js/compare/0.2.0...0.2.1
 [0.2.0]: https://github.com/didisouzacosta/sentinel-js/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/didisouzacosta/sentinel-js/releases/tag/0.1.0

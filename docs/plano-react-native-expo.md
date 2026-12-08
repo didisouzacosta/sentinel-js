@@ -2,9 +2,9 @@
 
 Fase 6 do [`plano-sdk-web-mobile.md`](plano-sdk-web-mobile.md) (W6, W9, B4, critério C4). Kaneo: SMS-21 (WM6). Depende da fase 5 (source maps aplicados no servidor, sentinel-lab PR #36).
 
-> **Estado:** em 08/12/2026 o dono pediu "um pacote Expo" e escolheu: um pacote Expo **sobre** uma entrada `/react-native` do núcleo, no mesmo repositório. As demais decisões são técnicas, tomadas pelo agente dentro da autonomia dada ("me chame apenas caso exista algum ponto crítico").
+> **Estado:** em 07/12/2026 o dono pediu "um pacote Expo" e escolheu: um pacote Expo **sobre** uma entrada `/react-native` do núcleo, no mesmo repositório. As demais decisões são técnicas, tomadas pelo agente dentro da autonomia dada ("me chame apenas caso exista algum ponto crítico").
 
-## Fontes consultadas (08/12/2026)
+## Fontes consultadas (07/12/2026)
 
 - `react-native@0.88.2` (npm): `Libraries/Core/setUpErrorHandling.js` (o `ErrorUtils.setGlobalHandler` do RN chama o `ExceptionsManager`, que derruba o app num erro fatal em release), `Libraries/Core/polyfillPromise.js` (o rastreador de promessas do Hermes só é ligado em `__DEV__`), `scripts/react-native-xcode.sh` (com `SOURCEMAP_FILE`, compila o bytecode do Hermes e compõe o mapa Metro + Hermes com `compose-source-maps.js`) e a flag `useAlwaysAvailableJSErrorHandling` (padrão `false` na 0.88).
 - `expo@58.1.1`, `expo-file-system@58.0.16` (`File.writeSync`/`textSync`, síncronos), `expo-constants@58.0.16`.
