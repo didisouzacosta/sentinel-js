@@ -34,6 +34,30 @@ export function readAppConfig(cwd) {
 	return JSON.parse(out);
 }
 
+/** Sentinel refuses maps over 5 MB (counted in UTF-16 units, like String#length). */
+export const MAX_MAP_LENGTH = 5_242_880;
+
+/**
+ * The map as sent: without the source text of node_modules files and
+ * without Metro's and Hermes' extension fields, which Sentinel does not
+ * read. Mappings and names stay whole, so every frame still maps (vendor
+ * frames without their context lines). A hello-world Expo map goes from
+ * 4.3 MB to about 1.1 MB; real apps stay under Sentinel's 5 MB.
+ */
+export function slimMap(text) {
+	const map = JSON.parse(text);
+	if (Array.isArray(map.sourcesContent) && Array.isArray(map.sources)) {
+		map.sourcesContent = map.sourcesContent.map((content, i) =>
+			typeof map.sources[i] === 'string' && /(^|[/\\])node_modules[/\\]/.test(map.sources[i])
+				? null
+				: content,
+		);
+	}
+	delete map.x_facebook_sources;
+	delete map.x_hermes_function_offsets;
+	return JSON.stringify(map);
+}
+
 function originOf(dsn) {
 	if (typeof dsn !== 'string') return undefined;
 	const match = /^(https?:\/\/)(?:[^@/]*@)?([^/]+)/.exec(dsn.trim());
@@ -44,14 +68,22 @@ export function parseArgs(argv) {
 	const args = { command: argv[0], platform: undefined, dryRun: false };
 	for (let i = 1; i < argv.length; i++) {
 		const arg = argv[i];
-		const value = () => argv[++i];
+		const value = () => {
+			const next = argv[++i];
+			if (next === undefined || next.startsWith('--')) throw new Error(`${arg} needs a value`);
+			return next;
+		};
 		if (arg === '--platform') args.platform = value();
 		else if (arg === '--release') args.release = value();
 		else if (arg === '--project') args.project = value();
 		else if (arg === '--url') args.url = value();
 		else if (arg === '--android-variant') args.androidVariant = value();
 		else if (arg === '--dry-run') args.dryRun = true;
+		else if (arg === '--keep-sources') args.keepSources = true;
 		else throw new Error(`unknown option ${arg}`);
+	}
+	if (args.platform !== undefined && args.platform !== 'ios' && args.platform !== 'android') {
+		throw new Error('--platform must be ios or android');
 	}
 	return args;
 }
@@ -71,6 +103,12 @@ export async function uploadSourceMaps(args, deps) {
 	if (!origin) throw new Error('no Sentinel URL: set the plugin `dsn`, SENTINEL_URL or --url');
 	if (!project)
 		throw new Error('no project slug: set the plugin `project`, SENTINEL_PROJECT or --project');
+	if (
+		/^http:\/\//.test(origin) &&
+		!/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(origin)
+	) {
+		throw new Error(`${origin} is not HTTPS: the token would travel in clear text`);
+	}
 	const token = env.SENTINEL_AUTH_TOKEN;
 	if (!token && !args.dryRun)
 		throw new Error('SENTINEL_AUTH_TOKEN is not set (a wst_ token with the write scope)');
@@ -88,14 +126,27 @@ export async function uploadSourceMaps(args, deps) {
 		const release = args.release ?? releaseOf(config, map.platform);
 		if (!release) throw new Error('no release: set `version` in the app config or pass --release');
 		const url = `${origin}/api/0/projects/sentinel/${encodeURIComponent(project)}/sourcemaps/?release=${encodeURIComponent(release)}&fileUrl=${encodeURIComponent(map.fileUrl)}`;
+		const raw = readFileSync(map.file, 'utf8');
+		let body;
+		try {
+			body = args.keepSources ? raw : slimMap(raw);
+		} catch {
+			throw new Error(`${map.platform}: ${map.file} is not a JSON source map`);
+		}
+		const size = `${(body.length / 1_048_576).toFixed(1)} MB`;
+		if (body.length > MAX_MAP_LENGTH) {
+			throw new Error(
+				`${map.platform}: the map is ${size}, over Sentinel's 5 MB limit${args.keepSources ? ' (try without --keep-sources)' : ''}`,
+			);
+		}
 		if (args.dryRun) {
-			log(`${map.platform}: would upload ${map.file} as ${map.fileUrl} for ${release}`);
+			log(`${map.platform}: would upload ${map.file} (${size}) as ${map.fileUrl} for ${release}`);
 			continue;
 		}
 		const response = await fetchFn(url, {
 			method: 'POST',
 			headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' },
-			body: readFileSync(map.file),
+			body,
 		});
 		const text = await response.text();
 		if (!response.ok)

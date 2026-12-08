@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { mapLocations, parseArgs, uploadSourceMaps } from '../cli.mjs';
+import { MAX_MAP_LENGTH, mapLocations, parseArgs, slimMap, uploadSourceMaps } from '../cli.mjs';
 
 const config = {
 	name: 'Demo',
@@ -55,6 +55,7 @@ describe('upload-sourcemaps', () => {
 		expect(headers.Authorization).toBe('Bearer wst_test');
 		expect(headers['Content-Type']).toBe('application/octet-stream');
 		expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ version: 3, platform: 'ios' });
+		expect(calls[0]?.init.body).toBeTypeOf('string');
 		expect(logs[0]).toContain('2 recent events mapped again');
 	});
 
@@ -86,6 +87,22 @@ describe('upload-sourcemaps', () => {
 			uploadSourceMaps(parseArgs(['upload-sourcemaps']), { cwd, env: {}, log: () => {}, config }),
 		).rejects.toThrow(/SENTINEL_AUTH_TOKEN/);
 		expect(() => parseArgs(['upload-sourcemaps', '--token', 'x'])).toThrow(/unknown option/);
+	});
+
+	it('refuses bad flags and a token over plain HTTP', async () => {
+		expect(() => parseArgs(['upload-sourcemaps', '--platform', 'web'])).toThrow(/ios or android/);
+		expect(() => parseArgs(['upload-sourcemaps', '--release'])).toThrow(/needs a value/);
+		expect(() => parseArgs(['upload-sourcemaps', '--project', '--dry-run'])).toThrow(
+			/needs a value/,
+		);
+		await expect(
+			uploadSourceMaps(parseArgs(['upload-sourcemaps', '--url', 'http://sentinel.example.com']), {
+				cwd: appWithMaps(['ios']),
+				env: { SENTINEL_AUTH_TOKEN: 'wst_test' },
+				log: () => {},
+				config,
+			}),
+		).rejects.toThrow(/not HTTPS/);
 	});
 
 	it('--dry-run sends nothing and needs no token', async () => {
@@ -147,5 +164,62 @@ describe('upload-sourcemaps', () => {
 			config,
 		});
 		expect(logs.join('\n')).toContain('removed releases demo@1.0.0+1');
+	});
+
+	it('slims the map: no vendor source text, no Metro/Hermes extensions, mappings intact', () => {
+		const map = {
+			version: 3,
+			sources: ['/App.tsx', '/node_modules/react-native/index.js', 'C:\\app\\node_modules\\x.js'],
+			sourcesContent: ['app code', 'vendor code', 'windows vendor'],
+			names: ['a'],
+			mappings: 'AAAA',
+			ignoreList: [1],
+			x_facebook_sources: [[null]],
+			x_hermes_function_offsets: { 0: [0] },
+		};
+		expect(JSON.parse(slimMap(JSON.stringify(map)))).toEqual({
+			version: 3,
+			sources: map.sources,
+			sourcesContent: ['app code', null, null],
+			names: ['a'],
+			mappings: 'AAAA',
+			ignoreList: [1],
+		});
+	});
+
+	it('refuses a map over 5 MB before sending, and --keep-sources sends it whole', async () => {
+		const cwd = appWithMaps(['ios']);
+		const [ios] = mapLocations(cwd);
+		const vendor = 'v'.repeat(MAX_MAP_LENGTH);
+		writeFileSync(
+			ios?.file ?? '',
+			JSON.stringify({
+				version: 3,
+				sources: ['/node_modules/big.js'],
+				sourcesContent: [vendor],
+				mappings: '',
+			}),
+		);
+		const { calls, fetch } = fakeFetch();
+		const env = { SENTINEL_AUTH_TOKEN: 'wst_test' };
+		// Slimmed, it fits.
+		await uploadSourceMaps(parseArgs(['upload-sourcemaps']), {
+			cwd,
+			env,
+			log: () => {},
+			fetch,
+			config,
+		});
+		expect(String(calls[0]?.init.body)).not.toContain('vvvv');
+		await expect(
+			uploadSourceMaps(parseArgs(['upload-sourcemaps', '--keep-sources']), {
+				cwd,
+				env,
+				log: () => {},
+				fetch,
+				config,
+			}),
+		).rejects.toThrow(/over Sentinel's 5 MB limit/);
+		expect(calls).toHaveLength(1);
 	});
 });

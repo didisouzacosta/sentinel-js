@@ -27,9 +27,14 @@ function withSourceMapExport(script) {
 
 /** Xcode stores the script as a quoted string with escapes; edit it unquoted. */
 function editQuoted(quoted, edit) {
-	if (typeof quoted !== 'string') return quoted;
-	const raw = JSON.parse(quoted);
-	return JSON.stringify(edit(raw));
+	if (typeof quoted !== 'string') return undefined;
+	let raw;
+	try {
+		raw = JSON.parse(quoted);
+	} catch {
+		return undefined; // an escape JSON does not know (`\\U…`): leave the phase alone
+	}
+	return typeof raw === 'string' ? JSON.stringify(edit(raw)) : undefined;
 }
 
 /** Edits the bundle phase of a parsed Xcode project (the `xcode` package); returns how many phases matched. */
@@ -40,7 +45,9 @@ function editBundlePhase(project) {
 		if (key.endsWith('_comment') || !phase || typeof phase !== 'object') continue;
 		const name = typeof phase.name === 'string' ? phase.name.replace(/^"|"$/g, '') : '';
 		if (name !== PHASE) continue;
-		phase.shellScript = editQuoted(phase.shellScript, withSourceMapExport);
+		const edited = editQuoted(phase.shellScript, withSourceMapExport);
+		if (edited === undefined) continue;
+		phase.shellScript = edited;
 		matched++;
 	}
 	return matched;
@@ -50,7 +57,7 @@ function withSentinelIos(config) {
 	return withXcodeProject(config, (mod) => {
 		if (editBundlePhase(mod.modResults) === 0) {
 			console.warn(
-				`@didisouzacosta/sentinel-expo: no "${PHASE}" build phase; iOS source maps are not written`,
+				`@didisouzacosta/sentinel-expo: no "${PHASE}" build phase it could edit; iOS source maps are not written (set SOURCEMAP_FILE yourself)`,
 			);
 		}
 		return mod;

@@ -4,14 +4,14 @@ All notable changes to this SDK. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-07
+## [0.4.0] - 2026-12-08
 
 ### Added
 
 - `@didisouzacosta/sentinel/react-native` (React Native 0.76+, Hermes; npm only):
-  - errors nobody caught, from React Native's global handler: fatal ones as `fatal` (saved, then sent for up to `fatalFlushMs`, 2 s, before React Native's own handler ends the app), others as `error`, both `handled: false`;
+  - errors nobody caught, from React Native's global handler: fatal ones as `fatal` (saved, then sent for up to `fatalFlushMs`, 2 s by default and at most 10 s, before React Native's own handler ends the app; a second fatal during that wait is handed on too), others as `error`, both `handled: false`;
   - promise rejections nobody handled, through Hermes' tracker, in release builds too; in development they still reach the LogBox;
-  - `storage` (`getItem`/`setItem`, synchronous or asynchronous): the queue, consent-pending events included, is saved on every change (up to 30 events and 1 MiB) and sent first on the next launch; `revokeConsent()` deletes it;
+  - `storage` (`getItem`/`setItem`, synchronous or asynchronous): the queue, consent-pending events included, is saved on every change (up to 30 events and 1 MiB) and sent first on the next launch, even while consent is still pending; `revokeConsent()` deletes it, including events still being sent or still being read; a queue that cannot be read is never overwritten;
   - a retry when the app comes back to the foreground, and `app.lifecycle` breadcrumbs;
   - `os`, `device` and `runtime` contexts without identifiers (no serial, fingerprint or install id);
   - consent defaults to `required`;

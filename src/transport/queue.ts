@@ -60,6 +60,8 @@ export class DeliveryQueue<T> {
 	/** Waiting items, oldest first. The one being sent is in `#inFlight`, not here. */
 	#items: T[] = [];
 	#inFlight: T | null = null;
+	/** The `#generation` the item in flight was taken in: after `clear`, it is no longer anyone's. */
+	#inFlightGeneration = 0;
 	#generation = 0;
 	#sending: Promise<void> | null = null;
 	/** Identifies the current drain loop; an abandoned loop sees a newer value and stops touching state. */
@@ -83,7 +85,9 @@ export class DeliveryQueue<T> {
 
 	/** Items not yet delivered, oldest first, the one being sent included (it may still fail). */
 	snapshot(): T[] {
-		return this.#inFlight === null ? [...this.#items] : [this.#inFlight, ...this.#items];
+		return this.#inFlight === null || this.#inFlightGeneration !== this.#generation
+			? [...this.#items]
+			: [this.#inFlight, ...this.#items];
 	}
 
 	#changed(): void {
@@ -92,6 +96,11 @@ export class DeliveryQueue<T> {
 		} catch {
 			// persistence must never break delivery
 		}
+	}
+
+	/** How many items the queue keeps (`maxQueue`). */
+	get capacity(): number {
+		return this.#maxQueue;
 	}
 
 	/** Items not yet delivered, including the one being sent. */
@@ -287,6 +296,7 @@ export class DeliveryQueue<T> {
 			const item = this.#items.shift() as T;
 			const generation = this.#generation;
 			this.#inFlight = item;
+			this.#inFlightGeneration = generation;
 			this.#sendingSince = this.#clock.now();
 			let result: SendResult;
 			try {
@@ -297,7 +307,10 @@ export class DeliveryQueue<T> {
 			if (token !== this.#drainToken) return; // given up as stale; the item was already put back
 			this.#inFlight = null;
 			const requeue = () => {
-				if (generation !== this.#generation) return; // cleared while it was being sent
+				if (generation !== this.#generation) {
+					this.#changed(); // cleared while it was being sent: it stays dropped
+					return;
+				}
 				this.#items.unshift(item);
 				if (this.#trim()) this.#changed();
 			};

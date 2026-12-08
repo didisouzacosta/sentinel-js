@@ -9,7 +9,6 @@ import {
 } from '../src/index.ts';
 import Constants from './support/expo-constants.ts';
 import * as disk from './support/expo-file-system.ts';
-import { Directory } from './support/expo-file-system.ts';
 
 const config = {
 	name: 'Demo',
@@ -71,6 +70,12 @@ describe('expoOptions', () => {
 		expect(options.storage).toBe(own);
 	});
 
+	it('storage: false keeps the queue in memory', () => {
+		expect(
+			expoOptions({ storage: false }, config, 'ios', false, () => storage).storage,
+		).toBeUndefined();
+	});
+
 	it('without a file system the queue stays in memory', () => {
 		expect(expoOptions({}, config, 'ios', false, () => undefined).storage).toBeUndefined();
 	});
@@ -78,12 +83,13 @@ describe('expoOptions', () => {
 
 describe('fileStorage', () => {
 	it('round-trips through a file named after the key, creating the directory', () => {
-		const storage = fileStorage(new Directory('file:///docs', 'sentinel'));
+		const storage = fileStorage();
 		expect(storage.getItem('@didisouzacosta/sentinel:queue:3')).toBeNull();
 		storage.setItem('@didisouzacosta/sentinel:queue:3', '{"v":1}');
 		expect(storage.getItem('@didisouzacosta/sentinel:queue:3')).toBe('{"v":1}');
+		// The cache folder: kept out of iCloud and Android backups.
 		expect([...disk.disk.keys()]).toEqual([
-			'file:///docs/sentinel/_didisouzacosta_sentinel_queue_3.json',
+			'file:///cache/sentinel/_didisouzacosta_sentinel_queue_3.json',
 		]);
 	});
 });

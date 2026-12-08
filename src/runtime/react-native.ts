@@ -60,6 +60,8 @@ export interface ReactNativeEnv {
 }
 
 export const DEFAULT_FATAL_FLUSH_MS = 2000;
+/** `fatalFlushMs` is capped: the app must still end. */
+export const MAX_FATAL_FLUSH_MS = 10_000;
 /** The most saved between launches; past it the oldest events go. */
 export const MAX_SAVED_BYTES = 1024 * 1024;
 
@@ -112,8 +114,9 @@ export function reactNativeContexts(env: ReactNativeEnv): Record<string, Record<
 		const device: Record<string, unknown> = {};
 		const model = text(constants.Model);
 		const manufacturer = text(constants.Manufacturer);
-		const family = text(constants.uiMode);
-		if (family) device.family = family;
+		// `uiMode` tells a TV, car or watch apart; phones and tablets both say `normal`.
+		const mode = text(constants.uiMode);
+		if (mode && mode !== 'normal' && mode !== 'unknown') device.family = mode;
 		if (model) device.model = model;
 		if (manufacturer) device.manufacturer = manufacturer;
 		if (Object.keys(device).length > 0) contexts.device = device;
@@ -268,7 +271,12 @@ export function installReactNativeHooks(
 ): () => void {
 	const state = { disposed: false };
 	const cleanups: Array<() => void> = [];
-	const fatalWait = Math.max(0, Number(options.fatalFlushMs ?? DEFAULT_FATAL_FLUSH_MS) || 0);
+	const fatalWait = Math.min(
+		MAX_FATAL_FLUSH_MS,
+		Math.max(0, Number(options.fatalFlushMs ?? DEFAULT_FATAL_FLUSH_MS) || 0),
+	);
+	/** Fatal errors waiting to be handed on; another fatal during the wait joins them. */
+	let fatals: unknown[] | null = null;
 
 	const errorUtils = env.errorUtils;
 	let previous: GlobalHandler | undefined;
@@ -285,11 +293,21 @@ export function installReactNativeHooks(
 				return;
 			}
 			// React Native ends the app in release: save and send first, within `fatalFlushMs`.
-			let handed = false;
+			if (fatals) {
+				fatals.push(error);
+				return;
+			}
+			fatals = [error];
 			const handOn = () => {
-				if (handed) return;
-				handed = true;
-				previous?.(error, isFatal);
+				const waiting = fatals ?? [];
+				fatals = null;
+				for (const fatal of waiting) {
+					try {
+						previous?.(fatal, true);
+					} catch {
+						// React Native's handler ends the app; a throw here must not loop back into this one
+					}
+				}
 			};
 			const timer = delay(env, fatalWait);
 			void timer.done.then(handOn);

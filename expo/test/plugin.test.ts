@@ -83,6 +83,23 @@ describe('config plugin', () => {
 		expect(bundleScript(again)).toBe(script);
 	});
 
+	it('leaves a phase it cannot read alone instead of failing prebuild', () => {
+		const shellScript = '"echo \\U00e9"';
+		const project = {
+			hash: {
+				project: {
+					objects: {
+						PBXShellScriptBuildPhase: {
+							A: { name: '"Bundle React Native code and images"', shellScript },
+						},
+					},
+				},
+			},
+		};
+		expect(plugin.editBundlePhase(project)).toBe(0);
+		expect(project.hash.project.objects.PBXShellScriptBuildPhase.A.shellScript).toBe(shellScript);
+	});
+
 	it('keeps an app-provided SOURCEMAP_FILE', () => {
 		const script = plugin.withSourceMapExport('echo bundle\n');
 		expect(script).toContain('if [[ -z "$SOURCEMAP_FILE" ]]; then');

@@ -41,7 +41,7 @@ npx expo install @didisouzacosta/sentinel-expo @didisouzacosta/sentinel expo-con
    Sentinel.revokeConsent();  // stops sending and deletes what is saved
    ```
 
-   Pass `Sentinel.start({ consent: 'notRequired' })` if your app does not need it.
+   Consent is not remembered between launches: call `grantConsent()` after `start()` on each launch once the person has agreed (keep their answer in your own settings). Until then, events wait on disk and go out at that call. Pass `Sentinel.start({ consent: 'notRequired' })` if your app does not need it.
 
 ## What `start()` fills in
 
@@ -50,9 +50,9 @@ npx expo install @didisouzacosta/sentinel-expo @didisouzacosta/sentinel expo-con
 | `dsn` | `extra.sentinel.dsn`, written by the plugin |
 | `release` | `<slug>@<version>+<buildNumber>` on iOS, `+<versionCode>` on Android (no `+…` without one) |
 | `environment` | `development` under `__DEV__`, otherwise `production` |
-| `storage` | a file in the app's documents folder (`sentinel/`), written synchronously so a fatal error is on disk before the app ends |
+| `storage` | a file in the app's cache folder (`sentinel/`), written synchronously so a fatal error is on disk before the app ends; the cache folder stays out of iCloud and Android backups. `storage: false` keeps the queue in memory only |
 
-Every option of the React Native entry can be passed and wins over these (`tags`, `beforeSend`, `fatalFlushMs`, a different `storage`…). Events also carry an `app` context with the name, version and build.
+Every option of the React Native entry can be passed and wins over these (`beforeSend`, `fatalFlushMs`, `maxQueue`, a different `storage`…). Tags go through `Sentinel.setTag()` after `start()`. Events also carry an `app` context with the name, version and build.
 
 ## Source maps
 
@@ -63,7 +63,9 @@ SENTINEL_AUTH_TOKEN=wst_… npx sentinel-expo upload-sourcemaps
 ```
 
 - The token is an API token with the `write` scope (Sentinel → Settings → API tokens). It is read only from `SENTINEL_AUTH_TOKEN`, never from a flag, so it stays out of your shell history; in CI, store it as a secret.
-- The release is computed from the app config the same way the app does, so the map always matches the events.
+- The release is computed from the app config the same way the app does, so the map matches the events as long as the config has not changed since the build (run the command right after it, from the same checkout).
+- Before sending, the map drops the source text of `node_modules` files and the Hermes-only fields Sentinel does not use: a typical map goes from about 4 MB to 1 MB, under Sentinel's 5 MB limit. Your own files keep their source, so issues still show the code around each line. `--keep-sources` sends the map as built.
+- Over plain HTTP the command only talks to `localhost`; any other Sentinel needs HTTPS, so the token never travels in clear text.
 - The Sentinel URL comes from the DSN, the project from the plugin's `project`. Override with `--url`, `--project`, `--release`, `--platform ios|android` or `--android-variant <variant>`; `--dry-run` shows what would be sent.
 - Uploading after the error happened is fine: Sentinel maps the release's recent events again.
 

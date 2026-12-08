@@ -281,6 +281,118 @@ describe('react-native entry', () => {
 		expect(saved()).toEqual([]);
 	});
 
+	it('revokeConsent during a send leaves nothing saved, even when the send then fails', async () => {
+		let answer: (response: Response) => void = () => {};
+		const { sentinel, requests } = setup({
+			answers: [
+				() =>
+					new Promise<Response>((resolve) => {
+						answer = resolve;
+					}) as unknown as Response,
+			],
+		});
+		const { storage, saved } = memoryStorage();
+		sentinel.start({ dsn: DSN, storage, consent: 'notRequired' });
+		await settle();
+		sentinel.capture(new Error('in flight'));
+		await settle();
+		expect(requests).toHaveLength(1);
+		sentinel.revokeConsent();
+		expect(saved()).toEqual([]);
+		answer(new Response('', { status: 503 }));
+		await settle();
+		expect(saved()).toEqual([]);
+	});
+
+	it('revokeConsent before an async storage is read drops what it then reads', async () => {
+		const data = new Map([
+			[KEY, JSON.stringify({ v: 1, events: [JSON.stringify({ event_id: 'c'.repeat(32) })] })],
+		]);
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const storage: ReactNativeStorage = {
+			getItem: async (key) => {
+				await gate;
+				return data.get(key) ?? null;
+			},
+			setItem: async (key, value) => {
+				data.set(key, value);
+			},
+		};
+		const { sentinel, requests } = setup();
+		sentinel.start({ dsn: DSN, storage });
+		sentinel.revokeConsent();
+		release();
+		await settle();
+		expect(JSON.parse(data.get(KEY) ?? '{}').events).toEqual([]);
+		sentinel.grantConsent();
+		await settle();
+		expect(requests).toHaveLength(0);
+	});
+
+	it('keeps up to maxQueue saved events while consent is pending, not 10', async () => {
+		const events = Array.from({ length: 25 }, (_, i) =>
+			JSON.stringify({ event_id: i.toString(16).padStart(32, 'd') }),
+		);
+		const { storage, saved } = memoryStorage({ [KEY]: JSON.stringify({ v: 1, events }) });
+		const { sentinel, requests } = setup();
+		sentinel.start({ dsn: DSN, storage });
+		expect(saved()).toHaveLength(25);
+		sentinel.capture(new Error('one more'));
+		expect(saved()).toHaveLength(26);
+		sentinel.grantConsent();
+		for (let i = 0; i < 10; i++) await settle();
+		expect(requests).toHaveLength(26);
+	});
+
+	it('never erases the saved events when they cannot be read', async () => {
+		const data = new Map([[KEY, '{"v":1,"events":["x"]}']]);
+		const storage: ReactNativeStorage = {
+			getItem: () => {
+				throw new Error('I/O error');
+			},
+			setItem: (key, value) => {
+				data.set(key, value);
+			},
+		};
+		const { sentinel, requests } = setup();
+		sentinel.start({ dsn: DSN, storage, consent: 'notRequired' });
+		sentinel.capture(new Error('still sent'));
+		await settle();
+		expect(requests).toHaveLength(1);
+		expect(data.get(KEY)).toBe('{"v":1,"events":["x"]}');
+	});
+
+	it('a second fatal during the wait joins the first: React Native hears both, once each, after one wait', async () => {
+		const { clock, app, sentinel } = setup({
+			answers: [() => new Promise<never>(() => {}) as unknown as Response],
+		});
+		sentinel.start({ dsn: DSN, consent: 'notRequired', fatalFlushMs: 500 });
+		const first = new Error('first');
+		const second = new Error('second');
+		app.handler()(first, true);
+		await clock.advance(200);
+		app.handler()(second, true);
+		await clock.advance(299);
+		expect(app.previousCalls).toHaveLength(0);
+		await clock.advance(1);
+		expect(app.previousCalls.map((call) => call.error)).toEqual([first, second]);
+		current = null;
+	});
+
+	it('caps fatalFlushMs at 10 s', async () => {
+		const { clock, app, sentinel } = setup({
+			answers: [() => new Promise<never>(() => {}) as unknown as Response],
+		});
+		sentinel.start({ dsn: DSN, consent: 'notRequired', fatalFlushMs: 60_000 });
+		app.handler()(new Error('stuck'), true);
+		await clock.advance(10_000);
+		expect(app.previousCalls).toHaveLength(1);
+		current = null;
+	});
+
 	it('captures promise rejections through the Hermes tracker, in release too', async () => {
 		const { app, sentinel, requests } = setup();
 		sentinel.start({ dsn: DSN, consent: 'notRequired' });
@@ -371,7 +483,7 @@ describe('react-native helpers', () => {
 		});
 		expect(android).toEqual({
 			os: { name: 'Android', version: '16', api_level: 36 },
-			device: { family: 'normal', model: 'Pixel 9', manufacturer: 'Google' },
+			device: { model: 'Pixel 9', manufacturer: 'Google' },
 			runtime: { name: 'jsc' },
 		});
 		expect(JSON.stringify(android)).not.toMatch(/R58N|release-keys/);

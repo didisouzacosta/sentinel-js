@@ -39,4 +39,7 @@ export class File {
 	}
 }
 
-export const Paths = { document: new Directory('file:///docs') };
+export const Paths = {
+	document: new Directory('file:///docs'),
+	cache: new Directory('file:///cache'),
+};

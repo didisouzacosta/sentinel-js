@@ -48,6 +48,7 @@ export class Client {
 	#consented: boolean;
 	/** Events captured before consent, oldest first. */
 	#pending: QueuedEvent[] = [];
+	#pendingMax = MAX_PENDING_CONSENT;
 	/** Settles once events saved by an earlier launch are queued (`PersistentClient`). */
 	restored: Promise<void> = Promise.resolve();
 
@@ -83,11 +84,15 @@ export class Client {
 		return [...this.#pending, ...this.#queue.snapshot()];
 	}
 
-	/** Puts back events an earlier launch saved, ahead of the newer ones. */
+	/**
+	 * Puts back events an earlier launch saved, ahead of the newer ones.
+	 * While consent is pending they wait too, up to `maxQueue` (not 10).
+	 */
 	restoreUnsent(items: QueuedEvent[]): void {
 		if (this.#consented) this.#queue.restore(items);
 		else {
-			this.#pending = [...items, ...this.#pending].slice(-MAX_PENDING_CONSENT);
+			this.#pendingMax = Math.max(MAX_PENDING_CONSENT, this.#queue.capacity);
+			this.#pending = [...items, ...this.#pending].slice(-this.#pendingMax);
 			this.#deps.onChange?.();
 		}
 	}
@@ -226,7 +231,7 @@ export class Client {
 		if (this.#consented) this.#queue.enqueue(item);
 		else {
 			this.#pending.push(item);
-			if (this.#pending.length > MAX_PENDING_CONSENT) this.#pending.shift();
+			if (this.#pending.length > this.#pendingMax) this.#pending.shift();
 			this.#deps.onChange?.();
 		}
 		return final.event_id;

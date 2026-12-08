@@ -9,9 +9,11 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { type AppConfigLike, appContext, releaseOf } from './release.ts';
 
-export interface ExpoOptions extends Omit<ReactNativeOptions, 'dsn'> {
+export interface ExpoOptions extends Omit<ReactNativeOptions, 'dsn' | 'storage'> {
 	/** Default: `extra.sentinel.dsn`, which the config plugin writes from its `dsn` option. */
 	dsn?: string | undefined;
+	/** Default: a file in the app's cache folder. `false`: the queue lives in memory only. */
+	storage?: ReactNativeStorage | false | undefined;
 }
 
 export interface ExpoSentinelApi extends Omit<SentinelApi<ReactNativeOptions>, 'start'> {
@@ -24,11 +26,13 @@ export interface ExpoSentinelApi extends Omit<SentinelApi<ReactNativeOptions>, '
 }
 
 /**
- * The queue in a file under the app's documents, written synchronously: a
- * fatal error is on disk before React Native ends the app (R8).
+ * The queue in a file under the app's cache folder, written synchronously: a
+ * fatal error is on disk before React Native ends the app (R8). The cache
+ * folder is left out of iCloud and Android backups, so event payloads never
+ * reach them (the system may clear it under storage pressure).
  */
 export function fileStorage(
-	directory: Directory = new Directory(Paths.document, 'sentinel'),
+	directory: Directory = new Directory(Paths.cache, 'sentinel'),
 ): ReactNativeStorage {
 	const fileFor = (key: string) =>
 		new File(directory, `${key.replace(/[^a-zA-Z0-9._-]/g, '_')}.json`);
@@ -54,16 +58,15 @@ export function expoOptions(
 	dev: boolean,
 	storage: () => ReactNativeStorage | undefined,
 ): ReactNativeOptions {
-	const merged: ReactNativeOptions = {
-		...options,
-		dsn: options.dsn ?? config?.extra?.sentinel?.dsn,
-	};
+	const { storage: chosen, ...rest } = options;
+	const merged: ReactNativeOptions = { ...rest, dsn: options.dsn ?? config?.extra?.sentinel?.dsn };
 	if (merged.release === undefined) {
 		const release = releaseOf(config, os);
 		if (release) merged.release = release;
 	}
 	if (merged.environment === undefined) merged.environment = dev ? 'development' : 'production';
-	if (merged.storage === undefined) {
+	if (chosen) merged.storage = chosen;
+	else if (chosen === undefined) {
 		const fallback = storage();
 		if (fallback) merged.storage = fallback;
 	}

@@ -34,13 +34,20 @@ export class PersistentClient extends Client {
 	/** `false` until the saved events are read: saving earlier would overwrite them. */
 	#ready = false;
 	#closed = false;
+	/** The saved events could not be read: writing would erase them, so this run saves nothing. */
+	#unreadable = false;
+	/** `revokeConsent` before the saved events were read: they are dropped when they arrive. */
+	#revoked = false;
 
 	constructor(options: SentinelOptions, deps: ClientDeps, store: EventStore) {
 		const changed = { run: () => {} };
 		super(options, { ...deps, onChange: () => changed.run() });
 		this.#store = store;
 		changed.run = () => this.#persist();
-		const skipped = () => deps.warn('could not read the saved events: they were skipped');
+		const skipped = () => {
+			this.#unreadable = true;
+			deps.warn('could not read the saved events: this run keeps its events in memory');
+		};
 		let loaded: Promise<string[]> | string[];
 		try {
 			loaded = store.load();
@@ -68,16 +75,29 @@ export class PersistentClient extends Client {
 			if (item) items.push(item);
 		}
 		this.#ready = true;
+		if (this.#revoked) items.length = 0;
 		this.restoreUnsent(items);
 		this.#persist();
 	}
 
 	#persist(): void {
-		if (!this.#ready || this.#closed) return;
+		if (!this.#ready || this.#closed || this.#unreadable) return;
 		try {
 			this.#store.save(this.unsent().map((item) => item.payload));
 		} catch {
 			// a store that throws must not break capturing
+		}
+	}
+
+	/** Forgets every event not yet sent, saved ones included, even before they were read. */
+	override revokeConsent(): void {
+		this.#revoked = true;
+		super.revokeConsent();
+		if (this.#closed) return;
+		try {
+			this.#store.save([]);
+		} catch {
+			// a store that throws must not break the app
 		}
 	}
 

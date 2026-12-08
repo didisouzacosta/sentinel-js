@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { Button, StyleSheet, Text, View } from 'react-native';
 
 // Once, before the first render. DSN, release and storage come from the app config.
-const started = Sentinel.start({ tags: { example: 'expo' } });
+const started = Sentinel.start();
+Sentinel.setTag('example', 'expo');
 
 function checkout(total: number): number {
 	if (total > 100) throw new Error(`Checkout total too high: ${total}`);
