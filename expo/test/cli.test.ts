@@ -1,8 +1,15 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MAX_MAP_LENGTH, mapLocations, parseArgs, slimMap, uploadSourceMaps } from '../cli.mjs';
+import {
+	assertSafeOrigin,
+	MAX_MAP_LENGTH,
+	mapLocations,
+	parseArgs,
+	slimMap,
+	uploadSourceMaps,
+} from '../cli.mjs';
 
 const config = {
 	name: 'Demo',
@@ -103,6 +110,12 @@ describe('upload-sourcemaps', () => {
 				config,
 			}),
 		).rejects.toThrow(/not HTTPS/);
+		for (const url of ['HTTP://sentinel.example.com', ' http://sentinel.example.com', 'ftp://x']) {
+			expect(() => assertSafeOrigin(url), url).toThrow(/not HTTPS/);
+		}
+		for (const url of ['https://sentinel.example.com', 'http://localhost:8787', 'http://[::1]:1']) {
+			expect(() => assertSafeOrigin(url), url).not.toThrow();
+		}
 	});
 
 	it('--dry-run sends nothing and needs no token', async () => {
@@ -119,6 +132,22 @@ describe('upload-sourcemaps', () => {
 		expect(sent).toBe(0);
 		expect(calls).toHaveLength(0);
 		expect(logs[0]).toContain('would upload');
+	});
+
+	it('warns when one map is much older than the other', async () => {
+		const cwd = appWithMaps(['ios', 'android']);
+		const ios = mapLocations(cwd).find((map) => map.platform === 'ios');
+		const dayAgo = new Date(Date.now() - 86_400_000);
+		utimesSync(ios?.file ?? '', dayAgo, dayAgo);
+		const logs: string[] = [];
+		await uploadSourceMaps(parseArgs(['upload-sourcemaps', '--dry-run']), {
+			cwd,
+			env: {},
+			log: (line: string) => logs.push(line),
+			config,
+		});
+		expect(logs[0]).toMatch(/warning: the ios map is from .* pass --platform/);
+		expect(logs.filter((line) => line.startsWith('warning'))).toHaveLength(1);
 	});
 
 	it('explains a missing map, project or server error', async () => {

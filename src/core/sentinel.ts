@@ -211,6 +211,8 @@ export function createSentinel<O extends SentinelOptions = SentinelOptions>(
 				client = adapter.createClient
 					? adapter.createClient(options, deps)
 					: new Client(options, deps);
+				// Revoked before start (a saved "no"): what an earlier run saved is forgotten too.
+				if (consentChoice === false) client.revokeConsent();
 				started.push(api as SentinelApi);
 				if (adapter.install && options.captureUnhandled !== false) {
 					uninstall = adapter.install(

@@ -137,7 +137,8 @@ export function reactNativeContexts(env: ReactNativeEnv): Record<string, Record<
 
 /** The storage key: one queue per project. */
 export function storageKey(dsn: Dsn): string {
-	return `@didisouzacosta/sentinel:queue:${dsn.projectId}`;
+	// Host and project: a staging and a production DSN with the same project id keep apart.
+	return `@didisouzacosta/sentinel:queue:${new URL(dsn.origin).host}:${dsn.projectId}`;
 }
 
 interface SavedQueue {
@@ -211,13 +212,16 @@ export function storageStore(
 		load() {
 			const parse = (raw: unknown): string[] => {
 				if (typeof raw !== 'string' || raw === '') return [];
+				let saved: Partial<SavedQueue> | null;
 				try {
-					const saved = JSON.parse(raw) as Partial<SavedQueue> | null;
-					if (saved?.v !== 1 || !Array.isArray(saved.events)) return [];
-					return saved.events.filter((payload): payload is string => typeof payload === 'string');
+					saved = JSON.parse(raw) as Partial<SavedQueue> | null;
 				} catch {
-					return [];
+					return []; // not JSON: nothing to keep
 				}
+				// A format from a newer SDK (an update rolled back): not ours to overwrite.
+				if (typeof saved?.v === 'number' && saved.v !== 1) throw new Error('unknown queue format');
+				if (saved?.v !== 1 || !Array.isArray(saved.events)) return [];
+				return saved.events.filter((payload): payload is string => typeof payload === 'string');
 			};
 			const raw = storage.getItem(key);
 			if (raw && typeof (raw as Promise<unknown>).then === 'function') {

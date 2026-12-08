@@ -1,7 +1,7 @@
 // `npx sentinel-expo upload-sourcemaps` (R9): sends the source maps of the
 // last native release build to Sentinel, under the release the app sends.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { releaseOf } from './dist/release.js';
 
@@ -26,11 +26,18 @@ export function mapLocations(cwd, androidVariant = 'release') {
 
 /** The public app config, as Expo resolves it (app.json or app.config.*). */
 export function readAppConfig(cwd) {
-	const out = execFileSync('npx', ['expo', 'config', '--json', '--type', 'public'], {
-		cwd,
-		encoding: 'utf8',
-		stdio: ['ignore', 'pipe', 'inherit'],
-	});
+	// --no-install: never fetch expo from the registry; the shell lets Windows find npx.cmd
+	// (the arguments are constants).
+	const out = execFileSync(
+		'npx',
+		['--no-install', 'expo', 'config', '--json', '--type', 'public'],
+		{
+			cwd,
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'inherit'],
+			shell: process.platform === 'win32',
+		},
+	);
 	return JSON.parse(out);
 }
 
@@ -88,6 +95,23 @@ export function parseArgs(argv) {
 	return args;
 }
 
+/** Maps built more than this apart are probably not from the same release build. */
+const STALE_MAP_MS = 3_600_000;
+
+/** The token goes only over HTTPS, or in clear text to this machine. */
+export function assertSafeOrigin(origin) {
+	let url;
+	try {
+		url = new URL(origin.trim());
+	} catch {
+		throw new Error(`${origin} is not a URL`);
+	}
+	const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+	if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
+		throw new Error(`${origin} is not HTTPS: the token would travel in clear text`);
+	}
+}
+
 /**
  * Uploads every map found (or only `--platform`). The token comes from
  * `SENTINEL_AUTH_TOKEN` (scope `write`), never from a flag, so it stays out
@@ -98,28 +122,34 @@ export async function uploadSourceMaps(args, deps) {
 	const fetchFn = deps.fetch ?? globalThis.fetch;
 	const config = deps.config ?? readAppConfig(cwd);
 	const sentinel = config.extra?.sentinel ?? {};
-	const origin = (args.url ?? env.SENTINEL_URL ?? originOf(sentinel.dsn))?.replace(/\/+$/, '');
+	const origin = (args.url ?? env.SENTINEL_URL ?? originOf(sentinel.dsn))
+		?.trim()
+		.replace(/\/+$/, '');
 	const project = args.project ?? env.SENTINEL_PROJECT ?? sentinel.project;
 	if (!origin) throw new Error('no Sentinel URL: set the plugin `dsn`, SENTINEL_URL or --url');
 	if (!project)
 		throw new Error('no project slug: set the plugin `project`, SENTINEL_PROJECT or --project');
-	if (
-		/^http:\/\//.test(origin) &&
-		!/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(origin)
-	) {
-		throw new Error(`${origin} is not HTTPS: the token would travel in clear text`);
-	}
+	assertSafeOrigin(origin);
 	const token = env.SENTINEL_AUTH_TOKEN;
 	if (!token && !args.dryRun)
 		throw new Error('SENTINEL_AUTH_TOKEN is not set (a wst_ token with the write scope)');
 
-	const found = mapLocations(cwd, args.androidVariant).filter(
-		(map) => (!args.platform || map.platform === args.platform) && existsSync(map.file),
-	);
+	const found = mapLocations(cwd, args.androidVariant)
+		.filter((map) => (!args.platform || map.platform === args.platform) && existsSync(map.file))
+		.map((map) => ({ ...map, builtAt: statSync(map.file).mtimeMs }));
 	if (found.length === 0) {
 		throw new Error(
 			'no source map found: build for release first (the plugin must be in app.json; iOS writes ios/build/sentinel/main.jsbundle.map)',
 		);
+	}
+	// A map left from an earlier build would be sent under the new release: say so.
+	const newest = Math.max(...found.map((map) => map.builtAt));
+	for (const map of found) {
+		if (newest - map.builtAt > STALE_MAP_MS) {
+			log(
+				`warning: the ${map.platform} map is from ${new Date(map.builtAt).toISOString()}, well before the other one: if it is from an earlier build, pass --platform`,
+			);
+		}
 	}
 	let sent = 0;
 	for (const map of found) {
@@ -147,6 +177,8 @@ export async function uploadSourceMaps(args, deps) {
 			method: 'POST',
 			headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' },
 			body,
+			// Never re-send the token and the map to wherever a redirect points.
+			redirect: 'error',
 		});
 		const text = await response.text();
 		if (!response.ok)

@@ -65,7 +65,8 @@ SENTINEL_AUTH_TOKEN=wst_… npx sentinel-expo upload-sourcemaps
 - The token is an API token with the `write` scope (Sentinel → Settings → API tokens). It is read only from `SENTINEL_AUTH_TOKEN`, never from a flag, so it stays out of your shell history; in CI, store it as a secret.
 - The release is computed from the app config the same way the app does, so the map matches the events as long as the config has not changed since the build (run the command right after it, from the same checkout).
 - Before sending, the map drops the source text of `node_modules` files and the Hermes-only fields Sentinel does not use: a typical map goes from about 4 MB to 1 MB, under Sentinel's 5 MB limit. Your own files keep their source, so issues still show the code around each line. `--keep-sources` sends the map as built.
-- Over plain HTTP the command only talks to `localhost`; any other Sentinel needs HTTPS, so the token never travels in clear text.
+- Over plain HTTP the command only talks to `localhost`; any other Sentinel needs HTTPS, so the token never travels in clear text. It never follows a redirect with the token.
+- The maps sit at fixed paths, so one left from an earlier build would go up under the new release: when the two maps were built more than an hour apart, the command warns; pass `--platform` to send only the one you just built. If `ios/.xcode.env` or `.xcode.env.local` sets `SOURCEMAP_FILE`, that path wins over the plugin's and the command will not find the new map.
 - The Sentinel URL comes from the DSN, the project from the plugin's `project`. Override with `--url`, `--project`, `--release`, `--platform ios|android` or `--android-variant <variant>`; `--dry-run` shows what would be sent.
 - Uploading after the error happened is fine: Sentinel maps the release's recent events again.
 

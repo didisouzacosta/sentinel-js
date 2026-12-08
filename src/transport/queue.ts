@@ -255,11 +255,12 @@ export class DeliveryQueue<T> {
 	#recoverStale(): void {
 		if (this.#sending === null || this.#clock.now() - this.#sendingSince <= STALE_SEND_MS) return;
 		this.#drainToken++;
-		if (this.#inFlight !== null) {
+		// An item taken before a clear() (revoked consent) stays dropped.
+		if (this.#inFlight !== null && this.#inFlightGeneration === this.#generation) {
 			this.#items.unshift(this.#inFlight);
-			this.#inFlight = null;
 			if (this.#trim()) this.#changed();
 		}
+		this.#inFlight = null;
 		this.#sending = null;
 	}
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSentinel, defaultEventId, type SentinelApi } from '../../src/core/sentinel.ts';
+import { parseDsn } from '../../src/envelope/dsn.ts';
 import {
 	bundleFileName,
 	createReactNativeAdapter,
@@ -9,12 +10,14 @@ import {
 	type ReactNativeStorage,
 	reactNativeContexts,
 	reactNativeInApp,
+	storageKey,
 	storageStore,
 } from '../../src/runtime/react-native.ts';
+import { STALE_SEND_MS } from '../../src/transport/queue.ts';
 import { eventOf, FakeClock, fakeFetch, settle } from '../support/fakes.ts';
 
 const DSN = 'https://pubkey@sentinel.example.com/4';
-const KEY = '@didisouzacosta/sentinel:queue:4';
+const KEY = '@didisouzacosta/sentinel:queue:sentinel.example.com:4';
 /** A Hermes release-build stack: bytecode addresses, a native frame. */
 const HERMES_STACK = [
 	'TypeError: Cannot read property "total" of undefined',
@@ -302,6 +305,52 @@ describe('react-native entry', () => {
 		answer(new Response('', { status: 503 }));
 		await settle();
 		expect(saved()).toEqual([]);
+	});
+
+	it('a send stuck past the stale limit after revokeConsent is never sent again', async () => {
+		const { clock, sentinel, requests } = setup({
+			answers: [() => new Promise<never>(() => {}) as unknown as Response, new Response('{}')],
+		});
+		const { storage, saved } = memoryStorage();
+		sentinel.start({ dsn: DSN, storage, consent: 'notRequired' });
+		sentinel.capture(new Error('in flight'));
+		await settle();
+		expect(requests).toHaveLength(1);
+		sentinel.revokeConsent();
+		sentinel.grantConsent();
+		clock.time += STALE_SEND_MS + 1000;
+		await sentinel.flush(1000);
+		expect(requests).toHaveLength(1);
+		expect(saved()).toEqual([]);
+	});
+
+	it('revokeConsent before start forgets what an earlier run saved', async () => {
+		const old = JSON.stringify({ event_id: 'a'.repeat(32), message: 'old' });
+		const { storage, saved } = memoryStorage({ [KEY]: JSON.stringify({ v: 1, events: [old] }) });
+		const { sentinel, requests } = setup();
+		sentinel.revokeConsent();
+		sentinel.start({ dsn: DSN, storage });
+		expect(saved()).toEqual([]);
+		sentinel.grantConsent();
+		await settle();
+		expect(requests).toHaveLength(0);
+	});
+
+	it('leaves a queue saved in a newer format alone', async () => {
+		const { storage, data } = memoryStorage({ [KEY]: '{"v":2,"events":["x"]}' });
+		const { sentinel, requests } = setup();
+		sentinel.start({ dsn: DSN, storage, consent: 'notRequired' });
+		sentinel.capture(new Error('kept in memory'));
+		await settle();
+		expect(requests).toHaveLength(1);
+		expect(data.get(KEY)).toBe('{"v":2,"events":["x"]}');
+	});
+
+	it('keeps one queue per Sentinel host', () => {
+		const staging = parseDsn('https://k@staging.example.com/4');
+		const production = parseDsn('https://k@sentinel.example.com/4');
+		if (!staging || !production) throw new Error('bad test DSN');
+		expect(storageKey(staging)).not.toBe(storageKey(production));
 	});
 
 	it('revokeConsent before an async storage is read drops what it then reads', async () => {
